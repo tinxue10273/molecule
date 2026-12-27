@@ -11,7 +11,9 @@
 
 ![Molecule 创作工作台](docs/screenshots/studio.png)
 
-> 截图来自 Mock 模式（用于稳定验收交互与 UI）。接入真实模型后，同一套界面会生成随需求变化的应用内容。
+![真实模型生成的“每日咖啡因”应用](docs/screenshots/example-app.png)
+
+> 上面的工作台与应用截图来自真实模型 `deepseek-v4-pro`（OpenAI 兼容接口）的一次运行：首版生成约 165 秒，出现 `Cannot access 'uidCounter' before initialization` 运行时错误；点击「让 AI 修复」后约 75 秒生成 v2，错误消失并恢复完整流程。工作台左侧保留了错误与修复两轮对话。
 
 ## 这个项目要回答什么
 
@@ -153,6 +155,8 @@ LLM_BASE_URL=https://api.deepseek.com   # 或 https://api.openai.com/v1 等
 LLM_MODEL=deepseek-chat
 ```
 
+> 若使用 `deepseek-v4-pro` 这类默认开启思考模式的推理模型，思考 token 会占用输出预算：真实验收时使用了 `LLM_MAX_TOKENS=32768`；规划预算默认 `LLM_PLAN_MAX_TOKENS=2000`。这些都只是上限，不会强制消耗 token。
+
 然后：
 
 ```bash
@@ -189,7 +193,16 @@ pnpm test:provider # 用本地 Fake Provider 验证真实 LLM SDK 路径，不�
 - E2E 在 Mock 模式、单独的 `.data/e2e.db` 上运行，覆盖：新建 → 自动生成 → 预览 → localStorage 持久化 → 迭代 → 整页刷新恢复 → 发布 → 分享页 → 运行时错误捕获 → AI 修复 → 导出 → 更新发布 → 历史版本预览与回滚 → 分享页 CTA 预填 → 移动端标签切换。
 - E2E 默认使用本机 Google Chrome（Playwright `channel: "chrome"`）。
 - `pnpm test:provider` 会在本地启动一个 Fake OpenAI-compatible 服务，实际走一遍 `openai` SDK 的规划 JSON 调用、流式代码生成、编辑调用、预览存储桥和整页刷新恢复，不消耗真实 API。它用于验证协议/集成层，不代表真实模型质量。脚本会运行 `next build`，在 3200 端口启动应用并使用独立的 `.data/fake-llm.db`，同样需要本机 Chrome。
-- 真实模型链路需要 `.env.local` 配置 key 后手动验收；自动化测试故意使用 mock，避免 CI/本地测试依赖外部模型、产生费用或不稳定。
+- 真实模型链路已用 DeepSeek V4 Pro 手工验收（记录见下）；自动化测试仍故意使用 mock，避免 CI/本地测试依赖外部模型、产生费用或不稳定。
+
+### 真实模型验收（2026-12-27）
+
+- 模型：`deepseek-v4-pro`，OpenAI 兼容接口。模型默认开启思考模式，推理 token 计入输出预算。
+- v1 生成：约 165 秒；Planner 标题为「每日咖啡因」；输出约 24k 字符、711 行 HTML。
+- v1 在真实浏览器里出现了 `Uncaught ReferenceError: Cannot access 'uidCounter' before initialization`，被预览运行时捕获并显示错误条。
+- 点击「让 AI 修复」后约 75 秒生成 v2：错误消失，9 个快速添加模板、历史记录和累计总量全部恢复（截图见上）。
+- 这次真实失败促使我们补充 Builder 的初始化顺序规则（避免 TDZ），并给预览加上 6 秒加载兜底，防止远程字体等资源阻塞 `load` 事件。
+- 自动化测试仍使用 mock；真实模型验收未纳入 CI，避免外部依赖、费用和延迟。
 
 ## 部署（Vercel + Turso）
 
@@ -235,9 +248,10 @@ Vercel Hobby 的 Fluid Compute 默认/最大函数时长为 300s（[Vercel Funct
 - 公开分享页展示的是发布时快照；访客侧的 localStorage 交互不会写回作者的数据（作者预览侧会持久化）。
 - 生成/修复是用户触发的；没有后台自动评分或真实浏览器中的自动 QA 循环。
 - 真实模型输出可能被截断或超过时长限制，当前以可重试错误呈现；后续可以做自动续写/分段生成和自动修复。
-- 生成性能受模型影响，通常需要数十秒；Preview 只在完整 HTML 通过校验后出现，而不是流式渲染半成品。
+- 真实模型首版仍可能生成带运行时 bug 的代码。当前靠运行时捕获 + 用户触发的「让 AI 修复」兜底；加入防 TDZ 规则后，仍需要更多真实评测样本来衡量首版成功率。
+- 生成性能受模型影响，实测约 2–3 分钟（含思考）；Preview 只在完整 HTML 通过校验后出现，而不是流式渲染半成品。
 - 下一步优先级：多文件/React 项目与构建、应用模板与 Showcase、真实模型路由与失败重试策略、团队与权限、生成应用的一键部署、浏览器级自动 QA。
 
 ## 灵感与独立性
 
-Molecule 是一个独立完成的 Vibe Coding 笔试作品，灵感来自 [Atoms](https://atoms.dev)。它与 Atoms / DeepWisdom 没有关联，也没有使用 Atoms 的 API 或代码。
+Molecule 是一个独立完成的 Vibe Coding 笔试作品，灵感来自 [Atoms](https://atoms.dev)。它是独立实现，不是 Atoms 官方产品，也没有使用 Atoms 的 API 或代码。
