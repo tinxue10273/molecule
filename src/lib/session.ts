@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 import { newVisitorId } from "./ids";
+import { isAllowedOrigin } from "./origin";
 
 export const VISITOR_COOKIE = "molecule_vid";
 const ONE_YEAR_SECONDS = 60 * 60 * 24 * 365;
@@ -28,13 +29,6 @@ function requestProtocol(request: NextRequest): string {
   const forwarded = request.headers.get("x-forwarded-proto");
   const first = forwarded?.split(",")[0]?.trim();
   return first || request.nextUrl.protocol.replace(":", "") || "http";
-}
-
-function requestHost(request: NextRequest): string | null {
-  const host = request.headers.get("host");
-  if (host) return host;
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  return forwardedHost?.split(",")[0]?.trim() || null;
 }
 
 /** Read or create an anonymous visitor id for an API request. */
@@ -75,21 +69,14 @@ export function requireJsonSameOrigin(request: NextRequest): NextResponse | null
     return NextResponse.json({ error: "请求格式错误" }, { status: 415 });
   }
 
-  const origin = request.headers.get("origin");
-  if (origin) {
-    try {
-      // Do not use request.nextUrl.origin here: Next can resolve it to
-      // "localhost" even when the request arrived via 127.0.0.1 or a proxy.
-      const host = requestHost(request);
-      const expectedOrigin = host
-        ? `${requestProtocol(request)}://${host}`
-        : request.nextUrl.origin;
-      if (new URL(origin).origin !== expectedOrigin) {
-        return NextResponse.json({ error: "不允许的请求来源" }, { status: 403 });
-      }
-    } catch {
-      return NextResponse.json({ error: "不允许的请求来源" }, { status: 403 });
-    }
+  const allowed = isAllowedOrigin(request.headers.get("origin"), {
+    host: request.headers.get("host"),
+    forwardedHost: request.headers.get("x-forwarded-host"),
+    protocol: requestProtocol(request),
+    fallbackOrigin: request.nextUrl.origin,
+  });
+  if (!allowed) {
+    return NextResponse.json({ error: "不允许的请求来源" }, { status: 403 });
   }
   return null;
 }

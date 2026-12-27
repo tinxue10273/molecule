@@ -10,6 +10,11 @@ import {
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { cn } from "@/lib/cn";
+import {
+  MAX_STORAGE_ENTRIES,
+  MAX_STORAGE_KEY_CHARS,
+  MAX_STORAGE_VALUE_CHARS,
+} from "@/lib/limits";
 import { readSseStream } from "@/lib/sse";
 import type {
   Plan,
@@ -209,13 +214,13 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
             typeof key !== "string" ||
             typeof value !== "string" ||
             key.length === 0 ||
-            key.length > 200 ||
-            value.length > 200_000
+            key.length > MAX_STORAGE_KEY_CHARS ||
+            value.length > MAX_STORAGE_VALUE_CHARS
           ) {
             return;
           }
           entries.push([key, value]);
-          if (entries.length > 300) return;
+          if (entries.length > MAX_STORAGE_ENTRIES) return;
         }
         queue.pending = entries;
         void flush();
@@ -730,7 +735,6 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
         {displayedVersionId ? (
           <a
             href={`/api/projects/${project.id}/export?v=${encodeURIComponent(displayedVersionId)}`}
-            download
             aria-label="导出当前版本的 HTML"
             title="导出 HTML"
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted transition hover:bg-ink/[0.06] hover:text-ink"
@@ -755,6 +759,7 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
         <button
           type="button"
           onClick={() => setMobileTab("chat")}
+          aria-label="打开聊天"
           aria-pressed={mobileTab === "chat"}
           className={cn(
             "inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-2 text-[12px] transition",
@@ -769,6 +774,7 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
         <button
           type="button"
           onClick={() => setMobileTab("preview")}
+          aria-label="打开预览"
           aria-pressed={mobileTab === "preview"}
           className={cn(
             "inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-2 text-[12px] transition",

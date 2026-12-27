@@ -1,5 +1,6 @@
 import { getDb } from "./db";
 import { newId, newShareToken } from "./ids";
+import { MAX_STORAGE_BYTES } from "./limits";
 import type {
   Plan,
   ProjectDetail,
@@ -9,8 +10,6 @@ import type {
   VersionSummary,
   VersionWithHtml,
 } from "./types";
-
-export const MAX_STORAGE_BYTES = 200_000;
 
 type Raw = Record<string, unknown>;
 

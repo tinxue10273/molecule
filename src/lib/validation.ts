@@ -1,9 +1,12 @@
 import { z } from "zod";
 import { envInt } from "./env";
+import {
+  MAX_STORAGE_ENTRIES,
+  MAX_STORAGE_KEY_CHARS,
+  MAX_STORAGE_VALUE_CHARS,
+} from "./limits";
 
 export const MAX_PROMPT_CHARS = envInt("MAX_PROMPT_CHARS", 4000);
-export const MAX_STORAGE_ENTRIES = 300;
-export const MAX_STORAGE_VALUE_CHARS = 200_000;
 
 export const promptSchema = z
   .string()
@@ -25,7 +28,12 @@ export const shareSchema = z.object({
 
 export const storageSchema = z.object({
   entries: z
-    .array(z.tuple([z.string().min(1).max(200), z.string().max(MAX_STORAGE_VALUE_CHARS)]))
+    .array(
+      z.tuple([
+        z.string().min(1).max(MAX_STORAGE_KEY_CHARS),
+        z.string().max(MAX_STORAGE_VALUE_CHARS),
+      ]),
+    )
     .max(MAX_STORAGE_ENTRIES),
 });
 

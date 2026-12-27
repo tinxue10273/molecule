@@ -292,7 +292,6 @@ export function PreviewPanel({
                     {downloadUrl ? (
                       <a
                         href={downloadUrl}
-                        download
                         className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] text-paper/60 transition hover:bg-paper/10 hover:text-paper"
                       >
                         <Download className="h-3.5 w-3.5" />

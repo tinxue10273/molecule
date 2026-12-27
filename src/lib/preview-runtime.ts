@@ -1,4 +1,4 @@
-import { MAX_STORAGE_BYTES } from "./projects";
+import { MAX_STORAGE_BYTES } from "./limits";
 
 export type PreviewRuntimeOptions = {
   initialStorage?: Record<string, string>;

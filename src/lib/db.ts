@@ -56,6 +56,10 @@ const SCHEMA = [
 function createDb(): Client {
   const remoteUrl = process.env.TURSO_DATABASE_URL?.trim();
   if (remoteUrl) {
+    if (remoteUrl.startsWith("file:")) {
+      // File URLs are used for local E2E/test databases.
+      mkdirSync(path.join(process.cwd(), ".data"), { recursive: true });
+    }
     return createClient({
       url: remoteUrl,
       authToken: process.env.TURSO_AUTH_TOKEN?.trim() || undefined,
