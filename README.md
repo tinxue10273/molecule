@@ -4,7 +4,7 @@
 
 **Molecule** 是一个受 [Atoms](https://atoms.dev) 启发的全栈 AI 应用工作室：用户用一句自然语言描述想法，智能体先理解需求、规划产品，再生成一个完整的单文件 Web 应用；应用在沙箱中即时预览，可以继续对话修改、查看版本、导出 HTML，并发布成可分享的链接。全程无需注册。
 
-> **在线 Demo**：待部署（Vercel + Turso）  
+> **在线 Demo**：待部署（Render + Turso）  
 > **GitHub 源码**：[tinxue10273/molecule](https://github.com/tinxue10273/molecule)
 
 ![Molecule 首页](docs/screenshots/home-fold.png)
@@ -204,7 +204,18 @@ pnpm test:provider # 用本地 Fake Provider 验证真实 LLM SDK 路径，不�
 - 这次真实失败促使我们补充 Builder 的初始化顺序规则（避免 TDZ），并给预览加上 6 秒加载兜底，防止远程字体等资源阻塞 `load` 事件。
 - 自动化测试仍使用 mock；真实模型验收未纳入 CI，避免外部依赖、费用和延迟。
 
-## 部署（Vercel + Turso）
+## 部署
+
+### Render + Turso（推荐，当前环境使用）
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/tinxue10273/molecule)
+
+- 仓库根目录的 `render.yaml` 已包含构建/启动命令和非敏感环境变量；Blueprint 表单只会要求填 3 个 secret：`LLM_API_KEY`（你提供的 DeepSeek key）、`TURSO_DATABASE_URL`、`TURSO_AUTH_TOKEN`。
+- 免费 Web Service 空闲 15 分钟后会休眠，下一次访问约需 1 分钟冷启动；HTTP 响应最长约 100 分钟，足够当前真实生成（约 165 秒）和一次修复（约 75 秒）。
+- 如果 Deploy 按钮没有自动识别 Blueprint：Render Dashboard → Blueprints → New Blueprint Instance，选择 `tinxue10273/molecule`。
+- 需要先准备一个 Turso 数据库，创建命令见下方 Vercel 小节第 1 步。
+
+### Vercel + Turso（备选）
 
 1. 在 Turso 创建数据库并拿到 URL / token：
 
