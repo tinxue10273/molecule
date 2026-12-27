@@ -39,3 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# molecule local data
+/.data/
+/.pnpm-store/
+/test-results/
+/playwright-report/
+/blob-report/
+!.env.example

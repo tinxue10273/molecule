@@ -1,0 +1,65 @@
+import { NextResponse, type NextRequest } from "next/server";
+import { internalError, jsonError } from "@/lib/api";
+import {
+  getProjectForVisitor,
+  publishProject,
+  unpublishProject,
+} from "@/lib/projects";
+import {
+  getVisitorIdFromRequest,
+  readJsonBody,
+  requireJsonSameOrigin,
+} from "@/lib/session";
+import { firstIssue, shareSchema } from "@/lib/validation";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function POST(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> },
+) {
+  const guard = requireJsonSameOrigin(request);
+  if (guard) return guard;
+
+  try {
+    const { id } = await context.params;
+    const visitorId = getVisitorIdFromRequest(request);
+    if (!visitorId) return jsonError(404, "项目不存在，或者这个浏览器没有访问权限。");
+
+    const body = await readJsonBody<unknown>(request);
+    const parsed = shareSchema.safeParse(body);
+    if (!parsed.success) return jsonError(400, firstIssue(parsed.error));
+
+    const project = await getProjectForVisitor(id, visitorId);
+    if (!project) return jsonError(404, "项目不存在，或者这个浏览器没有访问权限。");
+
+    if (parsed.data.action === "unpublish") {
+      await unpublishProject(id, visitorId);
+      const updated = await getProjectForVisitor(id, visitorId);
+      return NextResponse.json(
+        { project: updated },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    if (!project.currentVersionId) {
+      return jsonError(409, "先生成一个应用并预览，再发布。");
+    }
+
+    const published = await publishProject(id, visitorId);
+    if (!published) return jsonError(409, "当前版本无法发布，请稍后再试。");
+
+    const updated = await getProjectForVisitor(id, visitorId);
+    return NextResponse.json(
+      {
+        project: updated,
+        shareToken: published.token,
+        publishedVersionId: published.publishedVersionId,
+      },
+      { headers: { "Cache-Control": "no-store" } },
+    );
+  } catch (error) {
+    return internalError("projects:share", error);
+  }
+}

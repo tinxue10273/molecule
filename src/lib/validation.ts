@@ -1,0 +1,34 @@
+import { z } from "zod";
+import { envInt } from "./env";
+
+export const MAX_PROMPT_CHARS = envInt("MAX_PROMPT_CHARS", 4000);
+export const MAX_STORAGE_ENTRIES = 300;
+export const MAX_STORAGE_VALUE_CHARS = 200_000;
+
+export const promptSchema = z
+  .string()
+  .trim()
+  .min(2, "描述再具体一点")
+  .max(MAX_PROMPT_CHARS, `需求最多 ${MAX_PROMPT_CHARS} 个字符`);
+
+export const createProjectSchema = z.object({ prompt: promptSchema });
+
+export const generateSchema = z.object({ prompt: promptSchema });
+
+export const restoreSchema = z.object({
+  versionId: z.string().min(1).max(80),
+});
+
+export const shareSchema = z.object({
+  action: z.enum(["publish", "unpublish"]),
+});
+
+export const storageSchema = z.object({
+  entries: z
+    .array(z.tuple([z.string().min(1).max(200), z.string().max(MAX_STORAGE_VALUE_CHARS)]))
+    .max(MAX_STORAGE_ENTRIES),
+});
+
+export function firstIssue(error: z.ZodError): string {
+  return error.issues[0]?.message ?? "请求参数不合法";
+}
