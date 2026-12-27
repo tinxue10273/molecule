@@ -43,6 +43,7 @@ Next.js 16 App Router / React 19 / TypeScript / Tailwind CSS 4 / libSQL（本地
 ```bash
 pnpm verify        # typecheck + lint + 34 个单元测试
 pnpm test:e2e      # 生产构建 + 独立测试库 + Playwright 全链路
+pnpm test:provider # 本地 Fake OpenAI-compatible Provider，验证真实 SDK 代码路径
 ```
 
 E2E 覆盖：新建 → 生成 → 预览 → 存储持久化 → 迭代 → 整页刷新恢复 → 发布 → 分享页 → 运行时错误捕获 → 一键修复 → 导出 → 更新发布 → 历史预览/回滚 → 分享页 CTA 预填 → 移动端标签切换。Mock 模式运行，不依赖外部模型。

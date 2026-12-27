@@ -181,12 +181,14 @@ ALLOW_LOCAL_DB=1 pnpm start
 ```bash
 pnpm verify        # typecheck + lint + 34 个单元测试
 pnpm test          # 只跑单元测试
-pnpm test:e2e      # 生产构建 + 独立测试库 + Playwright 全链路
+pnpm test:e2e      # 生产构建 + 独立测试库 + Playwright 全链路（Mock 模式）
+pnpm test:provider # 用本地 Fake Provider 验证真实 LLM SDK 路径，不需要 API key
 ```
 
 - 单测覆盖 HTML 抽取/完整性校验、SSE 增量解析（含单字节切分、CRLF、坏帧）、预览运行时注入与转义、**同源 Origin 校验（含 127.0.0.1 / nextUrl=localhost 回归）**、时间与字节格式化。
 - E2E 在 Mock 模式、单独的 `.data/e2e.db` 上运行，覆盖：新建 → 自动生成 → 预览 → localStorage 持久化 → 迭代 → 整页刷新恢复 → 发布 → 分享页 → 运行时错误捕获 → AI 修复 → 导出 → 更新发布 → 历史版本预览与回滚 → 分享页 CTA 预填 → 移动端标签切换。
 - E2E 默认使用本机 Google Chrome（Playwright `channel: "chrome"`）。
+- `pnpm test:provider` 会在本地启动一个 Fake OpenAI-compatible 服务，实际走一遍 `openai` SDK 的规划 JSON 调用、流式代码生成、编辑调用、预览存储桥和整页刷新恢复，不消耗真实 API。它用于验证协议/集成层，不代表真实模型质量。脚本会运行 `next build`，在 3200 端口启动应用并使用独立的 `.data/fake-llm.db`，同样需要本机 Chrome。
 - 真实模型链路需要 `.env.local` 配置 key 后手动验收；自动化测试故意使用 mock，避免 CI/本地测试依赖外部模型、产生费用或不稳定。
 
 ## 部署（Vercel + Turso）
