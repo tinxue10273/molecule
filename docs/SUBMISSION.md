@@ -1,9 +1,9 @@
 # ROOT 全栈岗位笔试提交摘要
 
-> 把下面信息填进笔试文档副本；在线 Demo 在部署后替换。
+> 把下面信息填进笔试文档副本；在线 Demo 已部署在 Render。
 
 - **项目名**：Molecule — 把一个想法，变成能用的应用
-- **在线 Demo**：`<待部署>`
+- **在线 Demo**：https://molecule-atoms-demo.onrender.com（Render Free；空闲后首次访问可能需约 1 分钟冷启动）
 - **GitHub 源码**：https://github.com/tinxue10273/molecule
 - **一句话**：输入一句需求，两阶段 AI 智能体规划并生成一个完整 Web 应用，在沙箱里实时预览，可继续对话修改、持久化应用数据、发布分享。
 
@@ -48,7 +48,9 @@ pnpm test:provider # 本地 Fake OpenAI-compatible Provider，验证真实 SDK �
 
 E2E 覆盖：新建 → 生成 → 预览 → 存储持久化 → 迭代 → 整页刷新恢复 → 发布 → 分享页 → 运行时错误捕获 → 一键修复 → 导出 → 更新发布 → 历史预览/回滚 → 分享页 CTA 预填 → 移动端标签切换。Mock 模式运行，不依赖外部模型。
 
-**真实模型验收（2026-12-27）**：`deepseek-v4-pro`（OpenAI 兼容接口）首版生成约 165 秒；首版出现 `uidCounter` 运行时错误，被预览运行时捕获，点「让 AI 修复」后约 75 秒生成 v2，错误消失，快速添加、历史记录与累计功能恢复。截图见 `docs/screenshots/studio.png` / `example-app.png`。自动化测试仍使用 Mock，真实模型验收为人工执行，避免 CI 依赖外部模型和产生费用。
+**真实模型验收（2026-12-27，本地）**：`deepseek-v4-pro`（OpenAI 兼容接口）首版生成约 165 秒；首版出现 `uidCounter` 运行时错误，被预览运行时捕获，点「让 AI 修复」后约 75 秒生成 v2，错误消失，快速添加、历史记录与累计功能恢复。截图见 `docs/screenshots/studio.png` / `example-app.png`。自动化测试仍使用 Mock，真实模型验收为人工执行，避免 CI 依赖外部模型和产生费用。
+
+**线上部署验收（2026-12-27，Render + Turso）**：`/api/health` 返回 `ok=true, database=true, llmConfigured=true, mock=false`。线上用真实模型生成「简易待办清单」耗时约 168 秒，项目创建返回 201，预览正常、无运行时错误；在生成应用里新增待办后 storage `PUT` 返回 200，刷新页面数据仍在；发布并公开分享成功。线上示例分享页：https://molecule-atoms-demo.onrender.com/s/hpHtdUx3CKZe4HIkmqKQ_Lmu 。Render Free 空闲 15 分钟后会休眠，首次访问约 1 分钟冷启动。
 
 ## 2 分钟演示路径
 

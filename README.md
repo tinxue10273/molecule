@@ -4,7 +4,7 @@
 
 **Molecule** 是一个受 [Atoms](https://atoms.dev) 启发的全栈 AI 应用工作室：用户用一句自然语言描述想法，智能体先理解需求、规划产品，再生成一个完整的单文件 Web 应用；应用在沙箱中即时预览，可以继续对话修改、查看版本、导出 HTML，并发布成可分享的链接。全程无需注册。
 
-> **在线 Demo**：待部署（Render + Turso）  
+> **在线 Demo**：[https://molecule-atoms-demo.onrender.com](https://molecule-atoms-demo.onrender.com)（Render Free；空闲后首次访问可能需约 1 分钟冷启动）  
 > **GitHub 源码**：[tinxue10273/molecule](https://github.com/tinxue10273/molecule)
 
 ![Molecule 首页](docs/screenshots/home-fold.png)
@@ -204,9 +204,20 @@ pnpm test:provider # 用本地 Fake Provider 验证真实 LLM SDK 路径，不�
 - 这次真实失败促使我们补充 Builder 的初始化顺序规则（避免 TDZ），并给预览加上 6 秒加载兜底，防止远程字体等资源阻塞 `load` 事件。
 - 自动化测试仍使用 mock；真实模型验收未纳入 CI，避免外部依赖、费用和延迟。
 
+### 线上部署验收（Render + Turso，2026-12-27）
+
+- 线上服务：https://molecule-atoms-demo.onrender.com（Render Free，Singapore）。
+- `/api/health` 返回 `ok=true, database=true, llmConfigured=true, mock=false`，生产模式确认真实模型 + Turso。
+- 在 Render 线上用真实模型生成「简易待办清单」：创建项目返回 HTTP 201，首版耗时约 168 秒，预览正常，未检测到运行时错误。
+- 在生成的应用中新增待办后，存储桥 `PUT /storage` 返回 200；整页刷新后数据仍在。发布后公开分享页可正常访问。
+- 线上示例分享页：https://molecule-atoms-demo.onrender.com/s/hpHtdUx3CKZe4HIkmqKQ_Lmu 。
+- Render 免费实例空闲 15 分钟后休眠，首次请求约 1 分钟冷启动；HTTP 响应最长约 100 分钟，足以容纳真实生成与修复。
+
 ## 部署
 
 ### Render + Turso（推荐，当前环境使用）
+
+当前线上 Demo 即运行在 Render Free + Turso（Singapore）；下面保留从零复现的步骤。
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/tinxue10273/molecule)
 
