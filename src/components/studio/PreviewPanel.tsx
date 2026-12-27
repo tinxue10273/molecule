@@ -95,6 +95,16 @@ export function PreviewPanel({
   }, []);
 
   useEffect(() => {
+    if (!hydrated || !frameKey) return;
+    // A generated app can reference a remote font or image that stalls the
+    // iframe load event. Never keep the preview behind the loading veil forever.
+    const timer = window.setTimeout(() => {
+      setLoadedFrameKey(frameKey);
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [frameKey, hydrated]);
+
+  useEffect(() => {
     return () => {
       if (copyTimer.current) clearTimeout(copyTimer.current);
     };

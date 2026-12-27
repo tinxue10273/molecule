@@ -141,6 +141,17 @@ async function main() {
         ),
       "provider preview content",
     );
+    await waitFor(
+      async () => (await page.getByText("正在准备预览…").count()) === 0,
+      "provider preview loading veil",
+    );
+    await waitFor(
+      async () =>
+        (await preview.locator("#list").innerText().catch(() => "")).includes(
+          "美式",
+        ),
+      "provider app initial script render",
+    );
     console.log(
       `[provider] v1 generated via plan + streaming code (planCalls=${fake.stats.planCalls}, codeCalls=${fake.stats.codeCalls})`,
     );
@@ -151,7 +162,7 @@ async function main() {
         response.request().method() === "PUT" &&
         response.url().endsWith("/storage"),
     );
-    await preview.locator('#form button[type="submit"]').click();
+    await preview.locator("#drink").press("Enter");
     const storage = await storageResponse;
     assert(storage.status() === 200, `storage PUT returned ${storage.status()}`);
     await waitFor(

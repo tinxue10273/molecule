@@ -50,6 +50,13 @@ test("create, preview, persist, iterate, publish, repair, rollback and share", a
     await expect(previewFrame(page).locator("body")).toContainText(
       "咖啡因追踪",
     );
+    // The static HTML can be visible before the app's inline script has
+    // attached its listeners. Wait for the seeded task (rendered by that
+    // script) and for the loading veil to clear before interacting.
+    await expect(page.getByText("正在准备预览…")).toHaveCount(0);
+    await expect(previewFrame(page).locator("body")).toContainText(
+      "给这周定一个清晰的小目标",
+    );
   });
 
   await test.step("preview localStorage is bridged and survives a reload", async () => {
@@ -60,7 +67,7 @@ test("create, preview, persist, iterate, publish, repair, rollback and share", a
         response.request().method() === "PUT" &&
         response.url().endsWith("/storage"),
     );
-    await preview.locator('#form button[type="submit"]').click();
+    await preview.locator("#input").press("Enter");
     expect((await storageResponse).status()).toBe(200);
     await expect(preview.locator("body")).toContainText("E2E 持久化任务");
 

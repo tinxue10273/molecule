@@ -47,3 +47,10 @@ next-env.d.ts
 /playwright-report/
 /blob-report/
 !.env.example
+
+# confidential take-home prompt (never part of the public deliverable)
+/ROOT 全栈岗位笔试——姑苏.md
+# temporary local verification scripts
+/scripts/_*.mjs
+# local tooling (GitHub CLI auth, etc.)
+/.tools/

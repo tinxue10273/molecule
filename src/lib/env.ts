@@ -11,6 +11,7 @@ export type LlmConfig = {
   model: string;
   planModel: string;
   maxTokens: number;
+  planMaxTokens: number;
   mock: boolean;
 };
 
@@ -22,6 +23,7 @@ export function getLlmConfig(): LlmConfig {
     model,
     planModel: process.env.LLM_PLAN_MODEL?.trim() || model,
     maxTokens: envInt("LLM_MAX_TOKENS", 8192),
+    planMaxTokens: envInt("LLM_PLAN_MAX_TOKENS", 2000),
     mock: process.env.LLM_MOCK === "1",
   };
 }

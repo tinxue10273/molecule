@@ -235,7 +235,7 @@ export async function planApp(input: PlanInput): Promise<Plan> {
       response = await client.chat.completions.create(
         {
           ...base,
-          max_tokens: 700,
+          max_tokens: config.planMaxTokens,
           response_format: { type: "json_object" },
         },
         { signal: input.signal },
@@ -244,13 +244,13 @@ export async function planApp(input: PlanInput): Promise<Plan> {
       if (!isStatus(firstError, 400)) throw firstError;
       try {
         response = await client.chat.completions.create(
-          { ...base, max_tokens: 700 },
+          { ...base, max_tokens: config.planMaxTokens },
           { signal: input.signal },
         );
       } catch (secondError) {
         if (!isStatus(secondError, 400)) throw secondError;
         response = await client.chat.completions.create(
-          { ...base, max_completion_tokens: 700 },
+          { ...base, max_completion_tokens: config.planMaxTokens },
           { signal: input.signal },
         );
       }
