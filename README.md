@@ -5,7 +5,7 @@
 **Molecule** 是一个受 [Atoms](https://atoms.dev) 启发的全栈 AI 应用工作室：用户用一句自然语言描述想法，智能体先理解需求、规划产品，再生成一个完整的单文件 Web 应用；应用在沙箱中即时预览，可以继续对话修改、查看版本、导出 HTML，并发布成可分享的链接。全程无需注册。
 
 > **在线 Demo**：待部署（Vercel + Turso）  
-> **GitHub 源码**：待推送（公开仓库）
+> **GitHub 源码**：[tinxue10273/molecule](https://github.com/tinxue10273/molecule)
 
 ![Molecule 首页](docs/screenshots/home-fold.png)
 
