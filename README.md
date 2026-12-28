@@ -211,6 +211,7 @@ pnpm test:provider # 用本地 Fake Provider 验证真实 LLM SDK 路径，不�
 - 在 Render 线上用真实模型生成「简易待办清单」：创建项目返回 HTTP 201，首版耗时约 168 秒，预览正常，未检测到运行时错误。
 - 在生成的应用中新增待办后，存储桥 `PUT /storage` 返回 200；整页刷新后数据仍在。发布后公开分享页可正常访问。
 - 线上示例分享页：https://molecule-atoms-demo.onrender.com/s/hpHtdUx3CKZe4HIkmqKQ_Lmu 。
+- 复杂应用回归：五子棋请求在旧的 Builder 210s 超时下连续失败；把 Build 超时提高到 420s 并部署后，同一 prompt 生成成功（22,237 字符，354 秒），225 格棋盘落子/悔棋交互通过。
 - Render 免费实例空闲 15 分钟后休眠，首次请求约 1 分钟冷启动；HTTP 响应最长约 100 分钟，足以容纳真实生成与修复。
 
 ## 部署
