@@ -97,7 +97,7 @@ tests/e2e/                    全链路 Playwright 测试
 5. **Validate**：从模型输出提取 HTML（兼容围栏、前后说明文字），要求完整 `<!DOCTYPE html>…</html>`、有 `<body>`、长度在上下限内；截断/过短会被拒绝并返回可重试错误。
 6. **Save**：校验通过后写入完整 HTML 版本，更新项目 `current_version_id`、标题和定位，最后发送 `done`。
 
-生成路由设置了 `maxDuration = 300`（Vercel Hobby 的上限），内部超时为 Plan 35s / Build 210s，给函数总时长留出余量。
+生成路由声明了 `maxDuration = 480`，内部超时为 Plan 45s / Build 420s。当前 Render 部署允许长请求，足以覆盖五子棋等更复杂的生成；若回到 Vercel Hobby 备选，需要把超时收回到 300s 内或升级 Pro。
 
 ### 预览隔离与数据桥
 
@@ -251,7 +251,7 @@ pnpm test:provider # 用本地 Fake Provider 验证真实 LLM SDK 路径，不�
 
 3. 部署。构建命令 `pnpm build`，启动命令 `pnpm start`；本仓库使用 Node runtime（Turso 与 OpenAI SDK 不支持 Edge）。
 
-Vercel Hobby 的 Fluid Compute 默认/最大函数时长为 300s（[Vercel Functions Limits](https://vercel.com/docs/functions/limitations)）。生成路由已声明 `maxDuration = 300`；内部超时为 35s + 210s。更长的真实模型生成可能以超时错误结束，用户可重试。
+Vercel Hobby 的 Fluid Compute 默认/最大函数时长为 300s（[Vercel Functions Limits](https://vercel.com/docs/functions/limitations)）。当前代码为 Render 的长请求放宽到 `maxDuration = 480`、内部 Plan 45s / Build 420s；部署到 Vercel Hobby 时需要调低并接受更短的生成窗口，或使用 Pro。
 
 ## AI 使用说明
 

@@ -20,7 +20,12 @@ import { firstIssue, generateSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
+export const maxDuration = 480;
+
+// Render allows long-lived responses; a complex app (e.g. a board game with
+// game logic) can take longer than the original 210s Vercel Hobby budget.
+const PLAN_TIMEOUT_MS = 45_000;
+const CODE_TIMEOUT_MS = 420_000;
 
 export async function POST(
   request: NextRequest,
@@ -113,7 +118,7 @@ export async function POST(
           try {
             const planSignal = AbortSignal.any([
               abortController.signal,
-              AbortSignal.timeout(35_000),
+              AbortSignal.timeout(PLAN_TIMEOUT_MS),
             ]);
             plan = await planApp({
               prompt,
@@ -167,7 +172,7 @@ export async function POST(
 
           const codeSignal = AbortSignal.any([
             abortController.signal,
-            AbortSignal.timeout(210_000),
+            AbortSignal.timeout(CODE_TIMEOUT_MS),
           ]);
 
           for await (const event of streamAppCode({
