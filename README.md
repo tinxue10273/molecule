@@ -2,9 +2,10 @@
 
 > 把一个想法，变成能用的应用。
 
-**Molecule** 是一个受 [Atoms](https://atoms.dev) 启发的全栈 AI 应用工作室：用户用一句自然语言描述想法，智能体先理解需求、规划产品，再生成一个完整的单文件 Web 应用；应用在沙箱中即时预览，可以继续对话修改、查看版本、导出 HTML，并发布成可分享的链接。全程无需注册。
+**Molecule** 是一个受 [Atoms](https://atoms.dev) 启发的全栈 AI 应用工作室：用户用一句自然语言描述想法，智能体先理解需求、规划产品，再生成一个完整的单文件 Web 应用；应用在浏览器沙箱中即时预览，并会被送进独立后端 Chromium 沙箱重新执行；可以继续对话修改、查看版本、导出 HTML，并发布成可分享的链接。全程无需注册。
 
 > **在线 Demo**：[https://molecule-atoms-demo.onrender.com](https://molecule-atoms-demo.onrender.com)（Render Free；空闲后首次访问可能需约 1 分钟冷启动）  
+> **独立沙箱服务**：[https://molecule-atoms-sandbox.onrender.com](https://molecule-atoms-sandbox.onrender.com)（Docker/Chromium，`/execute` 需要 bearer token）<br>
 > **GitHub 源码**：[tinxue10273/molecule](https://github.com/tinxue10273/molecule)
 
 ![Molecule 首页](docs/screenshots/home-fold.png)
@@ -12,6 +13,10 @@
 ![Molecule 创作工作台](docs/screenshots/studio.png)
 
 ![真实模型生成的“每日咖啡因”应用](docs/screenshots/example-app.png)
+
+![独立后端执行沙箱报告](docs/screenshots/sandbox-report.png)
+
+> 上图的待办应用由真实模型生成；右上方报告来自独立的 `molecule-sandbox` 服务（截图为回滚后的 v1）。报告包含运行时异常、外部请求拦截、交互元素数和服务端截图。
 
 > 上面的工作台与应用截图来自真实模型 `deepseek-v4-pro`（OpenAI 兼容接口）的一次运行：首版生成约 165 秒，出现 `Cannot access 'uidCounter' before initialization` 运行时错误；点击「让 AI 修复」后约 75 秒生成 v2，错误消失并恢复完整流程。工作台左侧保留了错误与修复两轮对话。
 
@@ -233,7 +238,7 @@ pnpm test:provider # 用本地 Fake Provider 验证真实 LLM SDK 路径，不�
 - v1 生成：约 165 秒；Planner 标题为「每日咖啡因」；输出约 24k 字符、711 行 HTML。
 - v1 在真实浏览器里出现了 `Uncaught ReferenceError: Cannot access 'uidCounter' before initialization`，被预览运行时捕获并显示错误条。
 - 点击「让 AI 修复」后约 75 秒生成 v2：错误消失，9 个快速添加模板、历史记录和累计总量全部恢复（截图见上）。
-- 这次真实失败促使我们补充 Builder 的初始化顺序规则（避免 TDZ），并给预览加上 6 秒加载兜底，防止远程字体等资源阻塞 `load` 事件。
+- 这次真实失败促使我们补充 Builder 的初始化顺序规则（避免 TDZ），并给预览加上 6 秒加载兜底，防止远程字体等资源阻塞 `load` 事件；后续安全加固已进一步禁止生成应用加载任何远程资源。
 - 自动化测试仍使用 mock；真实模型验收未纳入 CI，避免外部依赖、费用和延迟。
 
 ### 线上部署验收（Render + Turso，2026-12-27）
@@ -245,6 +250,15 @@ pnpm test:provider # 用本地 Fake Provider 验证真实 LLM SDK 路径，不�
 - 线上示例分享页：https://molecule-atoms-demo.onrender.com/s/hpHtdUx3CKZe4HIkmqKQ_Lmu 。
 - 复杂应用回归：五子棋请求在旧的 Builder 210s 超时下连续失败；把 Build 超时提高到 420s 并部署后，同一 prompt 生成成功（22,237 字符，354 秒），225 格棋盘落子/悔棋交互通过。
 - Render 免费实例空闲 15 分钟后休眠，首次请求约 1 分钟冷启动；HTTP 响应最长约 100 分钟，足以容纳真实生成与修复。
+
+### 安全整改线上验收（2027-01-01 凌晨，Asia/Shanghai）
+
+- 独立沙箱服务已部署：https://molecule-atoms-sandbox.onrender.com；主站 `/api/health` 返回 `sandboxConfigured=true`。Render 容器宿主不允许 Chromium user-namespace sandbox，沙箱服务显式设置 `SANDBOX_DISABLE_CHROMIUM_SANDBOX=1`（见 `render.yaml`）；独立容器、非 root、断网、无平台密钥、每任务独立 Chromium 的边界不变。
+- 真实模型 `deepseek-v4-pro` 生成「简易待办清单」：总耗时 173.7 秒、16,168 字符；服务端沙箱 3.18 秒，`status=ok`、9 个交互元素、0 个运行时异常、1280×800 服务端截图。报告在项目详情中持久化，Studio 顶部显示“沙箱通过”。
+- 生产 Playwright 交互：打开沙箱报告弹窗；在生成应用中新增待办触发 `PUT /storage` 200，整页刷新后数据保留；发布触发 `trigger=publish` 沙箱执行（ok），公开分享页正常。
+- 真实迭代/回滚：v2 编辑耗时 55.2 秒；回滚到 v1 后沙箱 `trigger=restore`（ok）并持久化；另一匿名身份读取/回滚仍返回 404；已发布分享快照仍为 v1，未被 v2 修改。
+- 安全测试：41 个单元测试 + 3 条 E2E（全链路、跨匿名身份、Origin/CSRF）；`sandbox/test.mjs` 回归还验证了未授权 401、外网目标 0 次请求、运行时异常、死循环超时与恢复。
+- 线上示例分享页：https://molecule-atoms-demo.onrender.com/s/uROH3Bdp2lCbuf8dSoU5wNV5 。
 
 ## 部署
 
@@ -262,7 +276,7 @@ pnpm test:provider # 用本地 Fake Provider 验证真实 LLM SDK 路径，不�
 - 免费 Web Service 空闲 15 分钟后会休眠，下一次访问约需 1 分钟冷启动。主站每次开始生成时会先 best-effort 唤醒沙箱 `/health`，给接下来的规划/编码留出冷启动时间；沙箱不可用时版本仍会保存，但报告会明确标记 `unavailable`，不会伪装成功。
 - 如果 Deploy 按钮没有自动识别 Blueprint：Render Dashboard → Blueprints → New Blueprint Instance，选择 `tinxue10273/molecule`。
 - 需要先准备一个 Turso 数据库，创建命令见下方 Vercel 小节第 1 步。
-- 沙箱镜像基于 Playwright 官方 Chromium 镜像（约 2.6GB）；首次构建/拉取需要几分钟。安全边界与残余风险见 [docs/SECURITY.md](docs/SECURITY.md)。
+- 沙箱镜像基于 Playwright 官方 Chromium 镜像（约 2.6GB）；首次构建/拉取需要几分钟。当前 Render 容器宿主不允许 Chromium user-namespace sandbox，因此 `render.yaml` 显式设置 `SANDBOX_DISABLE_CHROMIUM_SANDBOX=1`；沙箱仍有独立容器、非 root、断网、无密钥和每任务一次性浏览器的边界。安全模型与残余风险见 [docs/SECURITY.md](docs/SECURITY.md)。
 
 ### Vercel + Turso（备选）
 
@@ -310,7 +324,7 @@ Vercel Hobby 的 Fluid Compute 默认/最大函数时长为 300s（[Vercel Funct
 - 公开分享页展示的是发布时快照；访客侧的 localStorage 交互不会写回作者的数据（作者预览侧会持久化）。
 - 后端沙箱执行初始加载、捕获运行时异常并生成截图，但不自动模拟完整点击/输入旅程；交互 QA 由浏览器 E2E 和用户预览覆盖。下一次迭代可以加入可配置的交互脚本。
 - 生成应用被有意禁止所有外网请求（CSP `connect-src 'none'` + 沙箱断网），因此依赖 CDN/远程字体/远程图片的旧版本会降级，不能生成连接真实第三方 API 的应用；Builder 提示词要求本地字体、内联 SVG 和 data URI。
-- 沙箱是独立 Docker 容器中的一次性 Chromium 进程，并默认启用 Chromium sandbox；它不是 Firecracker/gVisor 等硬件级隔离，面向高价值多租户生产前需要进一步升级隔离层。
+- 沙箱是独立 Docker 容器中的一次性 Chromium 进程；本地 Docker 回归验证了 Chromium sandbox 开启的形态，但当前 Render 容器宿主不允许该进程级 sandbox，生产显式设置 `SANDBOX_DISABLE_CHROMIUM_SANDBOX=1`。它不是 Firecracker/gVisor 等硬件级隔离，面向高价值多租户生产前需要进一步升级隔离层。
 - 真实模型输出可能被截断或超过时长限制，当前以可重试错误呈现；后续可以做自动续写/分段生成和自动修复。
 - 真实模型首版仍可能生成带运行时 bug 的代码。当前靠运行时捕获 + 用户触发的「让 AI 修复」兜底；加入防 TDZ 规则后，仍需要更多真实评测样本来衡量首版成功率。
 - 生成性能受模型影响，实测约 2–3 分钟（含思考）；Preview 只在完整 HTML 通过校验后出现，而不是流式渲染半成品。Render Free 冷启动可能需要约 1 分钟，沙箱还需额外冷启动/执行时间；主站会在生成开始时提前唤醒沙箱。

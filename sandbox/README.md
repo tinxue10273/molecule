@@ -39,5 +39,5 @@ SANDBOX_URL=http://127.0.0.1:4100 SANDBOX_TOKEN=local-dev-token node sandbox/tes
 ## Security notes
 
 - 默认使用 Playwright 的 `chromiumSandbox: true`，Docker 中以非 root `pwuser` 运行。
-- 若宿主内核限制 user namespace 导致 Chromium sandbox 无法启动，可显式设置 `SANDBOX_DISABLE_CHROMIUM_SANDBOX=1`；这会降低浏览器进程级沙箱，但仍保留独立容器、断网、无平台密钥和每任务独立浏览器。生产优先保持默认启用。
+- 若宿主内核限制 user namespace 导致 Chromium sandbox 无法启动，可显式设置 `SANDBOX_DISABLE_CHROMIUM_SANDBOX=1`；这会降低浏览器进程级沙箱，但仍保留独立容器、断网、无平台密钥和每任务独立浏览器。当前 Render 生产环境需要该兼容开关（见仓库 `render.yaml`）；本地 Docker 回归可以在开启 Chromium sandbox 时通过。
 - 这不是 Firecracker/gVisor 级硬件隔离。完整威胁模型见 [../docs/SECURITY.md](../docs/SECURITY.md)。

@@ -49,3 +49,8 @@ services:
     envVars:
       - key: SANDBOX_TOKEN
         sync: false
+      # Render's container host does not permit the Chromium user-namespace
+      # sandbox; the service still runs non-root, offline, without secrets and
+      # with one throwaway browser per job.
+      - key: SANDBOX_DISABLE_CHROMIUM_SANDBOX
+        value: "1"

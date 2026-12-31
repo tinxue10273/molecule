@@ -4,6 +4,7 @@
 
 - **项目名**：Molecule — 把一个想法，变成能用的应用
 - **在线 Demo**：https://molecule-atoms-demo.onrender.com（Render Free；空闲后首次访问可能需约 1 分钟冷启动）
+- **独立沙箱服务**：https://molecule-atoms-sandbox.onrender.com（Docker/Chromium；仅 bearer token 可调用 `/execute`）
 - **GitHub 源码**：https://github.com/tinxue10273/molecule
 - **一句话**：输入一句需求，两阶段 AI 智能体规划并生成一个完整 Web 应用；浏览器 iframe 与独立后端 Chromium 沙箱双重隔离执行，可继续对话修改、持久化应用数据、查看服务端执行报告、发布分享。
 
@@ -64,6 +65,8 @@ pnpm test:provider # 本地 Fake OpenAI-compatible Provider，验证真实 SDK �
 
 **复杂应用回归（2026-12-28）**：五子棋请求在旧的 Builder 210s 超时下连续失败、没有保存版本；把 Build 超时提高到 420s 后，同一 prompt 生成成功（22,237 字符，约 354 秒），225 格棋盘落子/悔棋交互通过。这说明超时预算本身是复杂应用失败的原因，修复已部署。
 
+**安全整改上线验收（2027-01-01）**：独立沙箱服务已在 Render 上线（https://molecule-atoms-sandbox.onrender.com ，Docker/Chromium；`/execute` 仅 bearer token），主站 `/api/health` 返回 `sandboxConfigured=true`。真实模型 `deepseek-v4-pro` 生成「简易待办清单」总耗时 173.7 秒、16,168 字符；服务端沙箱 3.18 秒，`status=ok`、9 个交互元素、0 个运行时异常、1280×800 截图，报告在 Studio 中可见。生产 Playwright 验证了存储 `PUT` 200 + 刷新持久化、发布触发 `trigger=publish` 沙箱执行、公开分享页可访问；v2 编辑 55.2 秒后回滚 v1，沙箱 `trigger=restore`（ok）且跨匿名身份读取/回滚仍 404，已发布分享快照保持 v1。Render 容器宿主不允许 Chromium user-namespace sandbox，生产显式设置 `SANDBOX_DISABLE_CHROMIUM_SANDBOX=1`（见 `render.yaml`），独立容器、非 root、断网、无密钥和一次性浏览器边界不变。41 个单元测试 + 3 条 E2E 通过。
+
 ## 2 分钟演示路径
 
 1. 首页输入“做一个帮我记录每日咖啡因摄入的应用…”，观察规划 → 编写 → 校验 → 服务端沙箱执行。
@@ -81,7 +84,7 @@ pnpm test:provider # 本地 Fake OpenAI-compatible Provider，验证真实 SDK �
 - 分享页是快照；访客侧的交互不会写回作者数据（作者预览侧会持久化）。
 - 后端沙箱验证初始加载/运行时异常和服务端截图，不自动模拟完整交互旅程；交互回归依赖浏览器 E2E 与人工预览。
 - 生成应用禁止外网/远程资源，依赖 CDN、远程字体或远程 API 的旧版本会降级；这是有意的安全边界。
-- 沙箱是独立 Docker 容器 + 一次性 Chromium（默认启用 Chromium sandbox），不是硬件级 VM；高价值多租户生产前需要进一步隔离。
+- 沙箱是独立 Docker 容器 + 一次性 Chromium（本地回归验证 Chromium sandbox；当前 Render 宿主不允许该进程级 sandbox，生产显式关闭并保留容器/断网/无密钥边界），不是硬件级 VM；高价值多租户生产前需要进一步隔离。
 - 真实模型生成耗时受模型影响；已把 Render 部署的 Build 超时从 210s 提高到 420s（Vercel Hobby 备选需调低或升级计划），超时仍呈现为可重试错误，后续可做自动续写/更细的分段生成。
 - 真实模型首版可能出现运行时 bug（本次真实验收就出现过一次）；当前用运行时错误捕获 + 一键修复兜底，已补充防 TDZ 提示，但仍需要更多真实样本验证首版成功率。
 - 公开 Demo 的模型调用有 per-visitor / per-IP / 全局限额，默认值见 `.env.example`。

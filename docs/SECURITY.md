@@ -52,7 +52,7 @@ Viewer / Share page (read-only snapshot)
 - **无凭据**：浏览器进程环境过滤掉 `TOKEN`、`SECRET`、`KEY`、`DATABASE`、`TURSO`、`LLM_*` 等变量；生成页不能读取 Node、文件系统或平台环境。
 - **资源上限**：请求体最大 1.5 MB、HTML 最大 500k 字符、并发 1、等待队列 2、任务超时（默认 15 秒）、页面加载超时、返回错误/文本/截图长度均截断。超时会强制关闭浏览器，后续任务仍可执行。
 - **认证**：`/execute` 需要 bearer token；比较使用 SHA-256 + `timingSafeEqual`；token 不存在时服务拒绝启动；健康检查 `/health` 不暴露内部信息。
-- **浏览器沙箱**：默认以 Playwright `chromiumSandbox: true` 启动，并在 Docker 镜像中以非 root 的 `pwuser` 运行；若特定容器内核不支持 Chromium sandbox，可显式设置 `SANDBOX_DISABLE_CHROMIUM_SANDBOX=1`，此时仍有独立容器、非 root、断网、无密钥和一次任务一个浏览器的边界。生产部署应优先保持 Chromium sandbox 开启。
+- **浏览器沙箱**：默认以 Playwright `chromiumSandbox: true` 启动，并在 Docker 镜像中以非 root 的 `pwuser` 运行；若特定容器内核不支持 Chromium sandbox，可显式设置 `SANDBOX_DISABLE_CHROMIUM_SANDBOX=1`。当前 Render 免费容器宿主不允许 Chromium 的 user-namespace sandbox，因此生产服务显式设置了该兼容开关；此时防护仍包括独立容器、非 root、断网、无平台密钥和每任务一次性浏览器，但浏览器进程级沙箱关闭。该状态在 `render.yaml` 中可见，不应被误读为 Chromium sandbox 已启用。
 - **报告**：只返回状态、运行时异常、控制台错误、阻断的请求数、页面标题/文本摘要、交互元素数和服务端截图；不返回完整 HTML、不返回沙箱环境信息。主站将报告写入 `sandbox_runs`，并只通过所有者接口返回。
 
 ## 3. 生成与版本链路
@@ -98,11 +98,12 @@ Viewer / Share page (read-only snapshot)
 - 全链路 E2E：`tests/e2e/flow.spec.ts`，包含生成、预览、localStorage 持久化、迭代、发布、运行时错误修复、回滚、更新发布、历史版本、分享 CTA 和移动端标签切换。
 - `sandbox/` 服务本地回归（启动真实 Chromium 后）验证：未授权 401；正常页面 ok + 截图；抛错页面 `runtime_error`；外网目标收到 0 次请求；死循环在超时后终止且服务能继续处理下一次执行。
 - 本地主站 → 沙箱集成实测：生成后 Studio 显示“沙箱通过”，弹窗展示服务端截图；发布和回滚各自生成 `trigger=publish`/`trigger=restore` 的沙箱记录。
+- 线上验证（2027-01-01，Render）：真实模型生成 + 后端沙箱执行 `ok`（3.18s，9 个交互元素，0 个运行时异常）；生产 Playwright 验证 storage 持久化、发布分享，真实 v2 后回滚 v1 且分享快照不变、跨匿名身份访问仍 404。Render 宿主不允许 Chromium user-namespace sandbox，生产使用 `SANDBOX_DISABLE_CHROMIUM_SANDBOX=1`；这一降级已在部署配置与残余风险中明确记录。
 
 ## 5. 已知残余风险与边界
 
 1. **沙箱不是硬件虚拟化**：它是独立容器 + 一次性 Chromium 进程，适合本笔试 Demo；若变成多租户、面向不可信公开用户的高价值平台，应增加 Firecracker/gVisor/独立节点等硬件或内核级隔离，并用队列/工作池隔离突发负载。
-2. **Chromium 沙箱能力依赖容器内核**：在限制 user namespace 的宿主上可能需要关闭 Chromium sandbox（显式环境变量）；届时仍有非 root 容器、断网、无密钥和每任务独立浏览器，但防护层级会降低，需要在生产部署前验证。
+2. **Chromium 沙箱能力依赖容器内核**：当前 Render 生产容器不允许 Chromium 的 user-namespace sandbox，因此显式关闭了进程级 sandbox；生产仍有非 root 容器、断网、无密钥和每任务独立浏览器。该降级已在 `render.yaml` 中记录，本地 Docker 回归在开启 Chromium sandbox 时也通过。若未来迁移到支持 user namespace 的宿主，应移除 `SANDBOX_DISABLE_CHROMIUM_SANDBOX` 并重新验证。
 3. **匿名 cookie 就是身份**：清 cookie/换浏览器即失去项目；cookie 被盗则项目可被访问。没有账号体系，也不支持团队权限、审计账户或项目找回。
 4. **生成应用不能访问外网**：这是有意限制，可能让依赖远程字体/图片/CDN 的旧版本显示降级，也会阻止生成“连接真实第三方 API”的应用。Builder 提示词已明确要求离线自包含。
 5. **后端沙箱只自动验证初始加载/运行时异常并生成截图**，不自动执行所有交互旅程；交互回归依赖浏览器 E2E 和用户预览。后续可增加可配置的交互脚本到沙箱。
