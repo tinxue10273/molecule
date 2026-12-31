@@ -34,3 +34,18 @@ services:
         sync: false
       - key: TURSO_AUTH_TOKEN
         sync: false
+      - key: SANDBOX_URL
+        value: https://molecule-atoms-sandbox.onrender.com
+      - key: SANDBOX_TOKEN
+        sync: false
+  - type: web
+    name: molecule-atoms-sandbox
+    runtime: docker
+    rootDir: sandbox
+    dockerfilePath: ./Dockerfile
+    plan: free
+    region: singapore
+    healthCheckPath: /health
+    envVars:
+      - key: SANDBOX_TOKEN
+        sync: false

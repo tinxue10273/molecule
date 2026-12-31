@@ -50,7 +50,16 @@ next-env.d.ts
 
 # confidential take-home prompt (never part of the public deliverable)
 /ROOT 全栈岗位笔试——姑苏.md
+# private submission evidence (AI usage bill, contains account info)
+/ai消费账单.png
+# private delivery archives (contain the assessment document and bill)
+/ROOT-全栈岗位笔试-姑苏-交付包*.zip
+# private review screenshot (contains other people's names and feedback)
+/微信图片_*.jpg
 # temporary local verification scripts
 /scripts/_*.mjs
 # local tooling (GitHub CLI auth, etc.)
 /.tools/
+# sandbox service local installs
+/sandbox/node_modules/
+/sandbox/.env

@@ -69,7 +69,11 @@ export function requireJsonSameOrigin(request: NextRequest): NextResponse | null
     return NextResponse.json({ error: "请求格式错误" }, { status: 415 });
   }
 
-  const allowed = isAllowedOrigin(request.headers.get("origin"), {
+  const origin = request.headers.get("origin");
+  if (!origin) {
+    return NextResponse.json({ error: "缺少请求来源" }, { status: 403 });
+  }
+  const allowed = isAllowedOrigin(origin, {
     host: request.headers.get("host"),
     forwardedHost: request.headers.get("x-forwarded-host"),
     protocol: requestProtocol(request),

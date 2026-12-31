@@ -2,7 +2,7 @@ import type { Plan } from "@/lib/types";
 
 export type StepStatus = "idle" | "running" | "done" | "error" | "stopped";
 
-export type StepName = "plan" | "code" | "validate";
+export type StepName = "plan" | "code" | "validate" | "sandbox";
 
 export type LiveGeneration = {
   prompt: string;

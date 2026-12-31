@@ -2,9 +2,11 @@ import { NextResponse, type NextRequest } from "next/server";
 import { internalError, jsonError } from "@/lib/api";
 import {
   getProjectForVisitor,
+  getVersionWithHtml,
   publishProject,
   unpublishProject,
 } from "@/lib/projects";
+import { runVersionSandbox } from "@/lib/sandbox-runner";
 import {
   getVisitorIdFromRequest,
   readJsonBody,
@@ -50,12 +52,25 @@ export async function POST(
     const published = await publishProject(id, visitorId);
     if (!published) return jsonError(409, "当前版本无法发布，请稍后再试。");
 
+    // Every public snapshot is also executed in the isolated backend sandbox;
+    // publication never depends on client-side preview behavior.
+    const version = await getVersionWithHtml(id, published.publishedVersionId);
+    const sandbox = version
+      ? await runVersionSandbox({
+          projectId: id,
+          versionId: published.publishedVersionId,
+          trigger: "publish",
+          html: version.html,
+        })
+      : null;
+
     const updated = await getProjectForVisitor(id, visitorId);
     return NextResponse.json(
       {
         project: updated,
         shareToken: published.token,
         publishedVersionId: published.publishedVersionId,
+        sandbox,
       },
       { headers: { "Cache-Control": "no-store" } },
     );

@@ -17,12 +17,13 @@ import { formatTime } from "@/lib/format";
 import type { VersionSummary } from "@/lib/types";
 import type { LiveGeneration, StepName, StepStatus } from "./types";
 
-const STEP_ORDER: StepName[] = ["plan", "code", "validate"];
+const STEP_ORDER: StepName[] = ["plan", "code", "validate", "sandbox"];
 
 const STEP_LABELS: Record<StepName, string> = {
   plan: "理解需求 · 规划功能",
   code: "编写界面与交互",
   validate: "校验并准备预览",
+  sandbox: "服务端沙箱执行",
 };
 
 const FOLLOW_UPS = ["换一个视觉风格", "加上搜索和筛选", "优化手机端体验"];

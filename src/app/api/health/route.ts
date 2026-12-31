@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isBackendSandboxConfigured } from "@/lib/backend-sandbox";
 import { getDb } from "@/lib/db";
 import { isLlmConfigured } from "@/lib/env";
 
@@ -21,6 +22,7 @@ export async function GET() {
       ok,
       database,
       llmConfigured: isLlmConfigured(),
+      sandboxConfigured: isBackendSandboxConfigured(),
       mock: process.env.LLM_MOCK === "1",
       time: new Date().toISOString(),
     },

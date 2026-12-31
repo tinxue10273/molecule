@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { internalError, jsonError } from "@/lib/api";
-import { restoreVersion } from "@/lib/projects";
+import { getVersionWithHtml, restoreVersion } from "@/lib/projects";
+import { runVersionSandbox } from "@/lib/sandbox-runner";
 import {
   getVisitorIdFromRequest,
   readJsonBody,
@@ -30,9 +31,21 @@ export async function POST(
     const detail = await restoreVersion(id, visitorId, parsed.data.versionId);
     if (!detail) return jsonError(404, "项目或版本不存在。");
 
-    return NextResponse.json(detail, {
-      headers: { "Cache-Control": "no-store" },
+    // A rollback must not bypass the server-side execution boundary. Re-run
+    // the restored snapshot in the independent sandbox and persist the result.
+    const version = await getVersionWithHtml(id, parsed.data.versionId);
+    if (!version) return jsonError(404, "项目或版本不存在。");
+    const sandbox = await runVersionSandbox({
+      projectId: id,
+      versionId: parsed.data.versionId,
+      trigger: "restore",
+      html: version.html,
     });
+
+    return NextResponse.json(
+      { ...detail, latestSandbox: sandbox },
+      { headers: { "Cache-Control": "no-store" } },
+    );
   } catch (error) {
     return internalError("versions:restore", error);
   }

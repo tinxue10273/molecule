@@ -51,6 +51,18 @@ const SCHEMA = [
     count INTEGER NOT NULL,
     PRIMARY KEY (key, window_start)
   )`,
+  `CREATE TABLE IF NOT EXISTS sandbox_runs (
+    id TEXT PRIMARY KEY,
+    project_id TEXT NOT NULL,
+    version_id TEXT NOT NULL,
+    trigger TEXT NOT NULL,
+    status TEXT NOT NULL,
+    ok INTEGER NOT NULL,
+    report TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS sandbox_runs_version_created
+    ON sandbox_runs (project_id, version_id, created_at)`,
 ];
 
 function createDb(): Client {

@@ -1,6 +1,7 @@
 import { getDb } from "./db";
 import { newId, newShareToken } from "./ids";
 import { MAX_STORAGE_BYTES } from "./limits";
+import { getLatestSandboxRun } from "./sandbox-runs";
 import type {
   Plan,
   ProjectDetail,
@@ -191,7 +192,15 @@ export async function getProjectDetail(
   const project = await getProjectForVisitor(id, visitorId);
   if (!project) return null;
   const versions = await listVersionSummaries(id);
-  return { project, versions, currentVersionId: project.currentVersionId };
+  const latestSandbox = project.currentVersionId
+    ? await getLatestSandboxRun(id, project.currentVersionId)
+    : null;
+  return {
+    project,
+    versions,
+    currentVersionId: project.currentVersionId,
+    latestSandbox,
+  };
 }
 
 export async function updateProjectMeta(

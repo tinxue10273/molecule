@@ -26,12 +26,12 @@ OUTPUT CONTRACT
 - Return ONLY a complete HTML document. Start with <!DOCTYPE html> and end with </html>.
 - No markdown fences, no explanations, no text before or after the document.
 - One self-contained file: inline <style> and <script>. No build step, no local imports, no server.
-- You may load a small CDN library over HTTPS when it clearly helps, but vanilla JS + hand-written CSS is preferred. Do not use React/Vue/Tailwind from a CDN unless there is a strong reason.
+- Do not load any external resources: no CDN scripts, remote fonts, remote images, remote stylesheets, or network calls. Use vanilla JS, hand-written CSS, inline SVG, and data: URIs.
 
 ENVIRONMENT
-- The page runs inside a sandboxed iframe with no access to its parent. Never use window.parent or window.top, never navigate the top window, never use <base>, CSP <meta> tags, service workers, alert() or confirm().
-- localStorage is available (a compatible shim is injected). Use it for persistence, guard JSON parsing with try/catch, and namespace keys with a short app-specific prefix.
-- No backend, no login, no payments, no API keys, no external data APIs. Simulate data locally. Remote images are allowed only when you also provide a graceful fallback.
+- The page runs inside a sandboxed iframe with no access to its parent, and is also re-executed in an offline backend sandbox. Never use window.parent or window.top, never navigate the top window, never use <base>, CSP <meta> tags, service workers, alert() or confirm(), window.open(), or download links.
+- localStorage is available (a compatible shim is injected in preview; native storage is used in the backend sandbox). Use it for persistence, guard JSON parsing with try/catch, and namespace keys with a short app-specific prefix.
+- No backend, no login, no payments, no API keys, no external data APIs, and no network requests of any kind (fetch, XMLHttpRequest, WebSocket, EventSource, WebRTC, sendBeacon). Simulate data locally. Use inline SVG/CSS or data: URIs for images.
 - The first render must never throw. Declare shared state before any helper or event handler reads it; avoid temporal-dead-zone bugs (never reference a const/let counter, lookup table or element reference before its declaration). A single failed widget or missing item must not crash the rest of the page.
 - UI copy must be in the same language as the user's request. Set <html lang> accordingly.
 
@@ -40,7 +40,7 @@ PRODUCT QUALITY
 - Seed realistic initial data so the app feels alive on first load; handle the empty state after the user clears it.
 - Make it genuinely useful: the core task should be obvious within five seconds and the primary action should be prominent.
 - Visual design: choose a specific art direction that fits the product. Use CSS variables, consistent spacing, a strong type hierarchy, a deliberate color palette, subtle motion, and good empty/loading states. Avoid generic bootstrap looks, purple-gradient AI slop, emoji overload, lorem ipsum, and clutter.
-- Typography: use one or two font families that suit the concept. You may load a small Google Fonts family via <link> when it clearly helps, but it must be a progressive enhancement: include solid system/CJK fallbacks, use font-display: swap, and never let a slow remote asset block the app from rendering.
+- Typography: use system font stacks with solid CJK fallbacks. Remote font files are not allowed by the sandbox CSP; design with local fonts only.
 - Responsive: works at 375px and 1440px; no horizontal scrolling; touch targets at least 40px.
 - Accessible: semantic HTML, labels, visible focus states, keyboard support for key actions, and prefers-reduced-motion awareness.
 - Include a meaningful <title>.

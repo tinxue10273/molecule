@@ -7,6 +7,10 @@ import {
   History,
   MessageSquare,
   Share2,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldX,
 } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { cn } from "@/lib/cn";
@@ -20,10 +24,13 @@ import type {
   Plan,
   ProjectDetail,
   ProjectRecord,
+  SandboxRun,
+  SandboxRunStatus,
   VersionSummary,
 } from "@/lib/types";
 import { ChatPanel } from "./ChatPanel";
 import { PreviewPanel, type PreviewCodeState } from "./PreviewPanel";
+import { SandboxDialog } from "./SandboxDialog";
 import { ShareDialog } from "./ShareDialog";
 import { VersionDialog } from "./VersionDialog";
 import type {
@@ -40,7 +47,12 @@ type StudioProps = {
 };
 
 function isStepName(value: unknown): value is StepName {
-  return value === "plan" || value === "code" || value === "validate";
+  return (
+    value === "plan" ||
+    value === "code" ||
+    value === "validate" ||
+    value === "sandbox"
+  );
 }
 
 function isStepStatus(value: unknown): value is StepStatus {
@@ -57,7 +69,7 @@ function settleRunningSteps(
   replacement: "error" | "stopped",
 ): Record<StepName, StepStatus> {
   const next = { ...steps };
-  for (const step of ["plan", "code", "validate"] as StepName[]) {
+  for (const step of ["plan", "code", "validate", "sandbox"] as StepName[]) {
     if (next[step] === "running") next[step] = replacement;
   }
   return next;
@@ -76,6 +88,64 @@ function readPlan(value: unknown): Plan | null {
   };
   if (!plan.title && !plan.summary && plan.features.length === 0) return null;
   return plan;
+}
+
+function sandboxShortLabel(status: SandboxRunStatus | null): string {
+  if (!status) return "沙箱未执行";
+  if (status === "ok") return "沙箱通过";
+  if (status === "runtime_error") return "沙箱发现错误";
+  if (status === "timeout") return "沙箱超时";
+  if (status === "unavailable") return "沙箱不可用";
+  return "沙箱未执行";
+}
+
+function readSandboxRun(value: unknown): SandboxRun | null {
+  if (!value || typeof value !== "object") return null;
+  const data = value as Record<string, unknown>;
+  if (
+    typeof data.id !== "string" ||
+    typeof data.projectId !== "string" ||
+    typeof data.versionId !== "string" ||
+    typeof data.trigger !== "string" ||
+    typeof data.createdAt !== "number" ||
+    !["generate", "restore", "publish"].includes(data.trigger) ||
+    !["ok", "runtime_error", "timeout", "unavailable", "skipped"].includes(
+      String(data.status),
+    )
+  ) {
+    return null;
+  }
+  const list = (input: unknown) =>
+    Array.isArray(input)
+      ? input
+          .filter((item): item is string => typeof item === "string")
+          .slice(0, 8)
+      : [];
+  return {
+    id: data.id,
+    projectId: data.projectId,
+    versionId: data.versionId,
+    trigger: data.trigger as SandboxRun["trigger"],
+    createdAt: data.createdAt,
+    status: data.status as SandboxRunStatus,
+    ok: data.ok === true,
+    errors: list(data.errors),
+    consoleErrors: list(data.consoleErrors),
+    blockedRequests:
+      typeof data.blockedRequests === "number" ? data.blockedRequests : 0,
+    durationMs: typeof data.durationMs === "number" ? data.durationMs : 0,
+    title: typeof data.title === "string" ? data.title : "",
+    previewText: typeof data.previewText === "string" ? data.previewText : "",
+    interactiveElements:
+      typeof data.interactiveElements === "number"
+        ? data.interactiveElements
+        : 0,
+    screenshotDataUrl:
+      typeof data.screenshotDataUrl === "string" &&
+      data.screenshotDataUrl.startsWith("data:image/jpeg;base64,")
+        ? data.screenshotDataUrl
+        : null,
+  };
 }
 
 function readVersion(value: unknown): VersionSummary | null {
@@ -118,6 +188,10 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
   const [versionError, setVersionError] = useState<string | null>(null);
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
+  const [sandbox, setSandbox] = useState<SandboxRun | null>(
+    initial.latestSandbox ?? null,
+  );
+  const [sandboxOpen, setSandboxOpen] = useState(false);
   const [codeState, setCodeState] = useState<
     PreviewCodeState & { versionId?: string }
   >({ loading: false });
@@ -242,11 +316,12 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
     const isEdit = projectRef.current.currentVersionId !== null;
 
     setPreviewErrors([]);
+    setSandbox(null);
     setMobileTab("chat");
     setLive({
       prompt,
       status: "running",
-      steps: { plan: "running", code: "idle", validate: "idle" },
+      steps: { plan: "running", code: "idle", validate: "idle", sandbox: "idle" },
       codeTail: "",
       codeChars: 0,
       isEdit,
@@ -362,6 +437,7 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
             updatedAt: version.createdAt,
           }));
           setDisplayedVersionId(version.id);
+          setSandbox(readSandboxRun(data.sandbox));
           setLive(null);
           setPreviewErrors([]);
           setView("preview");
@@ -567,6 +643,7 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
       const detail = data as ProjectDetail;
       setProject(detail.project);
       setVersions(detail.versions);
+      setSandbox(detail.latestSandbox ?? null);
       setDisplayedVersionId(detail.currentVersionId ?? versionId);
       setPreviewErrors([]);
       setView("preview");
@@ -593,12 +670,14 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
         cache: "no-store",
       });
       const data = (await response.json().catch(() => null)) as
-        | { project?: ProjectRecord; error?: string }
+        | { project?: ProjectRecord; sandbox?: unknown; error?: string }
         | null;
       if (!response.ok || !data?.project) {
         throw new Error(data?.error ?? "发布失败，请稍后再试。");
       }
       setProject(data.project);
+      const publishSandbox = readSandboxRun(data.sandbox);
+      if (publishSandbox) setSandbox(publishSandbox);
     } catch (error) {
       setShareError(
         error instanceof Error ? error.message : "发布失败，请稍后再试。",
@@ -670,6 +749,11 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
     setCodeReloadNonce((value) => value + 1);
   }
 
+  const currentSandbox =
+    sandbox && displayedVersionId && sandbox.versionId === displayedVersionId
+      ? sandbox
+      : null;
+
   const statusText = busy
     ? "智能体正在工作…"
     : versions.length === 0
@@ -685,6 +769,13 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
     initial.versions.length === 0 && !autostart
       ? initial.project.initialPrompt
       : "";
+
+  const sandboxTone =
+    currentSandbox?.status === "ok"
+      ? "text-lime-ink"
+      : currentSandbox && currentSandbox.status !== "skipped"
+        ? "text-accent"
+        : "text-muted";
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-paper">
@@ -712,8 +803,41 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
               )}
             />
             {statusText}
+            {versions.length > 0 ? (
+              <span className="text-faint">
+                · {sandboxShortLabel(currentSandbox?.status ?? null)}
+              </span>
+            ) : null}
           </p>
         </div>
+
+        {versions.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => setSandboxOpen(true)}
+            aria-label="查看后端执行沙箱报告"
+            title={
+              currentSandbox
+                ? `后端沙箱：${sandboxShortLabel(currentSandbox.status)}`
+                : "后端沙箱：暂无记录"
+            }
+            className={cn(
+              "inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition hover:bg-ink/[0.06]",
+              sandboxTone,
+            )}
+          >
+            {currentSandbox?.status === "ok" ? (
+              <ShieldCheck className="h-4 w-4" />
+            ) : currentSandbox?.status === "unavailable" ? (
+              <ShieldX className="h-4 w-4" />
+            ) : currentSandbox?.status === "runtime_error" ||
+              currentSandbox?.status === "timeout" ? (
+              <ShieldAlert className="h-4 w-4" />
+            ) : (
+              <Shield className="h-4 w-4" />
+            )}
+          </button>
+        ) : null}
 
         <button
           type="button"
@@ -858,6 +982,12 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
         error={shareError}
         onPublish={handlePublish}
         onUnpublish={handleUnpublish}
+      />
+
+      <SandboxDialog
+        open={sandboxOpen}
+        onClose={() => setSandboxOpen(false)}
+        report={currentSandbox}
       />
     </div>
   );

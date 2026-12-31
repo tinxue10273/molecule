@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { internalError, jsonError } from "@/lib/api";
+import { warmBackendSandbox } from "@/lib/backend-sandbox";
 import { getLlmConfig, isLlmConfigured } from "@/lib/env";
 import { htmlBytes, validateGeneratedHtml } from "@/lib/html";
 import { LlmError, planApp, streamAppCode } from "@/lib/llm";
@@ -10,6 +11,7 @@ import {
   updateProjectMeta,
 } from "@/lib/projects";
 import { consumeGenerationQuota, requestIp } from "@/lib/quota";
+import { runVersionSandbox } from "@/lib/sandbox-runner";
 import {
   getVisitorIdFromRequest,
   readJsonBody,
@@ -62,6 +64,10 @@ export async function POST(
       });
       if (!quota.ok) return jsonError(429, quota.message, "QUOTA_EXCEEDED");
     }
+
+    // Wake a sleeping free-tier sandbox while the model plans/builds so the
+    // independent execution check is usually warm by the time HTML is ready.
+    warmBackendSandbox();
 
     const current = project.currentVersionId
       ? await getCurrentVersion(id)
@@ -223,11 +229,30 @@ export async function POST(
             model: config.mock ? "mock" : config.model,
           });
 
+          // Execute the untrusted app in the independent backend sandbox.
+          // Browser preview remains client-side; this is a separate execution
+          // boundary that produces persisted runtime evidence.
+          send("step", { step: "sandbox", status: "running" });
+          const sandbox = await runVersionSandbox({
+            projectId: id,
+            versionId: result.version.id,
+            trigger: "generate",
+            html: validation.html,
+          });
+          send("step", {
+            step: "sandbox",
+            status:
+              sandbox.status === "ok" || sandbox.status === "skipped"
+                ? "done"
+                : "error",
+          });
+
           send("done", {
             version: result.version,
             projectTitle: result.project.title,
             projectTagline: result.project.tagline,
             finishReason,
+            sandbox,
           });
         } catch (error) {
           if (!cancelled) {

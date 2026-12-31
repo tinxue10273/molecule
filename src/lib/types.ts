@@ -37,10 +37,41 @@ export type VersionWithHtml = VersionSummary & {
   html: string;
 };
 
+export type SandboxRunStatus =
+  | "ok"
+  | "runtime_error"
+  | "timeout"
+  | "unavailable"
+  | "skipped";
+
+export type SandboxTrigger = "generate" | "restore" | "publish";
+
+export type SandboxReport = {
+  status: SandboxRunStatus;
+  ok: boolean;
+  errors: string[];
+  consoleErrors: string[];
+  blockedRequests: number;
+  durationMs: number;
+  title: string;
+  previewText: string;
+  interactiveElements: number;
+  screenshotDataUrl: string | null;
+};
+
+export type SandboxRun = SandboxReport & {
+  id: string;
+  projectId: string;
+  versionId: string;
+  trigger: SandboxTrigger;
+  createdAt: number;
+};
+
 export type ProjectDetail = {
   project: ProjectRecord;
   versions: VersionSummary[];
   currentVersionId: string | null;
+  latestSandbox?: SandboxRun | null;
 };
 
 export type PublicProject = {
@@ -60,4 +91,5 @@ export type GenerateDoneEvent = {
   version: VersionSummary;
   projectTitle: string;
   projectTagline: string;
+  sandbox?: SandboxRun | null;
 };

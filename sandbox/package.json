@@ -1,0 +1,14 @@
+{
+  "name": "molecule-sandbox",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Independent backend execution sandbox for Molecule-generated apps",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node test.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}
