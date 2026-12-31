@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { isBackendSandboxConfigured } from "@/lib/backend-sandbox";
+import {
+  isBackendSandboxConfigured,
+  warmBackendSandbox,
+} from "@/lib/backend-sandbox";
 import { getDb } from "@/lib/db";
 import { isLlmConfigured } from "@/lib/env";
 
@@ -7,6 +10,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
+  // Health probes also warm the independent sandbox while the main service is
+  // already awake, reducing the chance of a cold sandbox during rollback/share.
+  warmBackendSandbox();
   let database = false;
   try {
     const db = await getDb();

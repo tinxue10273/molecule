@@ -4,8 +4,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowUpRight } from "lucide-react";
 import { Logo } from "@/components/Logo";
+import { SharePreview } from "@/components/share/SharePreview";
 import { getPublicProjectByToken } from "@/lib/projects";
-import { IFRAME_SANDBOX } from "@/lib/sandbox";
 
 export const dynamic = "force-dynamic";
 
@@ -74,6 +74,11 @@ export default async function SharePage({
         </div>
 
         <div className="flex items-center gap-3">
+          {published.sharedWrites ? (
+            <span className="hidden items-center gap-1.5 rounded-full border border-accent/20 bg-accent/[0.06] px-3 py-1.5 text-[10px] text-accent sm:inline-flex">
+              共享数据可编辑
+            </span>
+          ) : null}
           <span className="hidden items-center gap-1.5 rounded-full border border-ink/[0.10] bg-surface/70 px-3 py-1.5 text-[10px] text-muted sm:inline-flex">
             <span className="h-1.5 w-1.5 rounded-full bg-lime" />
             由 Molecule 发布
@@ -88,16 +93,11 @@ export default async function SharePage({
         </div>
       </header>
 
-      <div className="relative min-h-0 flex-1 bg-canvas">
-        <iframe
-          src={`/api/share/${encodeURIComponent(published.shareToken)}/preview`}
-          title={published.title}
-          sandbox={IFRAME_SANDBOX}
-          allow="clipboard-write"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 h-full w-full border-0 bg-white"
-        />
-      </div>
+      <SharePreview
+        token={published.shareToken}
+        title={published.title}
+        allowWrites={published.sharedWrites}
+      />
     </div>
   );
 }

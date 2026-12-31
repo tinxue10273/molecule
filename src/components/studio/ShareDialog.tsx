@@ -39,6 +39,7 @@ export function ShareDialog({
   error,
   onPublish,
   onUnpublish,
+  onSetSharedWrites,
 }: {
   open: boolean;
   onClose: () => void;
@@ -48,6 +49,7 @@ export function ShareDialog({
   error: string | null;
   onPublish: () => void | Promise<void>;
   onUnpublish: () => void | Promise<void>;
+  onSetSharedWrites: (enabled: boolean) => void | Promise<void>;
 }) {
   const [copiedUrl, setCopiedUrl] = useState<string | null>(null);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -173,6 +175,29 @@ export function ShareDialog({
                 </p>
               )}
             </div>
+
+            <label className="flex cursor-pointer items-start gap-3 rounded-2xl border border-ink/[0.08] bg-paper/70 px-4 py-3">
+              <input
+                type="checkbox"
+                checked={project.sharedWrites}
+                disabled={busy}
+                onChange={(event) =>
+                  void Promise.resolve(
+                    onSetSharedWrites(event.target.checked),
+                  )
+                }
+                className="mt-0.5 h-4 w-4 shrink-0 accent-[#17150f]"
+              />
+              <span className="min-w-0">
+                <span className="block text-[12px] font-medium text-ink">
+                  允许分享页写入共享数据
+                </span>
+                <span className="mt-1 block text-[11px] leading-5 text-muted">
+                  开启后，访客在分享页里的应用数据会写回同一份服务端存储，
+                  作者和所有访客共享同一状态；关闭时分享页保持只读。默认关闭。
+                </span>
+              </span>
+            </label>
 
             {hasUpdate ? (
               <div className="rounded-2xl border border-accent/20 bg-accent/[0.06] px-4 py-3">

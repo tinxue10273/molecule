@@ -1,6 +1,7 @@
 import { getDb } from "./db";
 import { newId } from "./ids";
 import type {
+  SandboxInteraction,
   SandboxReport,
   SandboxRun,
   SandboxRunStatus,
@@ -14,6 +15,7 @@ import type {
 
 const STATUSES: SandboxRunStatus[] = [
   "ok",
+  "qa_failed",
   "runtime_error",
   "timeout",
   "unavailable",
@@ -32,6 +34,46 @@ function text(value: unknown, max: number): string {
 function strings(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.map((item) => text(item, 300)).filter(Boolean).slice(0, 8);
+}
+
+function interactions(value: unknown): SandboxInteraction[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 6).flatMap((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return [];
+    const data = item as Record<string, unknown>;
+    const status =
+      data.status === "passed" || data.status === "failed" || data.status === "skipped"
+        ? data.status
+        : "failed";
+    const steps = Array.isArray(data.steps)
+      ? data.steps.slice(0, 10).flatMap((rawStep) => {
+          if (!rawStep || typeof rawStep !== "object" || Array.isArray(rawStep)) {
+            return [];
+          }
+          const step = rawStep as Record<string, unknown>;
+          return [
+            {
+              action: text(step.action, 40),
+              ok: step.ok === true,
+              detail: text(step.detail, 300),
+              durationMs: Number.isFinite(Number(step.durationMs))
+                ? Math.max(0, Math.trunc(Number(step.durationMs)))
+                : 0,
+            },
+          ];
+        })
+      : [];
+    return [
+      {
+        name: text(data.name, 80) || "交互检查",
+        status,
+        durationMs: Number.isFinite(Number(data.durationMs))
+          ? Math.max(0, Math.trunc(Number(data.durationMs)))
+          : 0,
+        steps,
+      },
+    ];
+  });
 }
 
 function parseReport(value: unknown): SandboxReport | null {
@@ -63,6 +105,7 @@ function parseReport(value: unknown): SandboxReport | null {
     interactiveElements: Number.isFinite(Number(data.interactiveElements))
       ? Math.max(0, Math.trunc(Number(data.interactiveElements)))
       : 0,
+    interactions: interactions(data.interactions),
     screenshotDataUrl: screenshot,
   };
 }
@@ -89,6 +132,7 @@ export async function recordSandboxRun(input: {
       0,
       Math.trunc(input.report.interactiveElements || 0),
     ),
+    interactions: interactions(input.report.interactions),
     screenshotDataUrl:
       typeof input.report.screenshotDataUrl === "string" &&
       input.report.screenshotDataUrl.startsWith("data:image/jpeg;base64,") &&

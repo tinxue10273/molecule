@@ -1,7 +1,8 @@
 import { runBackendSandbox } from "./backend-sandbox";
 import { newId } from "./ids";
+import { parseQaChecksFromFiles } from "./qa";
 import { recordSandboxRun } from "./sandbox-runs";
-import type { SandboxRun, SandboxTrigger } from "./types";
+import type { ProjectFile, SandboxRun, SandboxTrigger } from "./types";
 
 /**
  * Execute a generated version in the independent backend sandbox and persist
@@ -13,8 +14,10 @@ export async function runVersionSandbox(input: {
   versionId: string;
   trigger: SandboxTrigger;
   html: string;
+  files?: ProjectFile[];
 }): Promise<SandboxRun> {
-  const report = await runBackendSandbox(input.html);
+  const checks = input.files ? parseQaChecksFromFiles(input.files) : null;
+  const report = await runBackendSandbox(input.html, checks);
   try {
     const recorded = await recordSandboxRun({
       projectId: input.projectId,

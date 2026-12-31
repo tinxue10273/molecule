@@ -6,6 +6,7 @@ import {
   getVersionWithHtml,
 } from "@/lib/projects";
 import { getVisitorIdFromRequest } from "@/lib/session";
+import { createZip } from "@/lib/zip";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -27,6 +28,19 @@ export async function GET(
       ? await getVersionWithHtml(id, requestedVersion)
       : await getCurrentVersion(id);
     if (!version) return jsonError(404, "还没有可导出的版本。");
+
+    if (request.nextUrl.searchParams.get("format") === "zip") {
+      const zip = createZip(version.files);
+      return new NextResponse(new Uint8Array(zip), {
+        headers: {
+          "Content-Type": "application/zip",
+          "Content-Disposition": `attachment; filename="molecule-v${version.number}.zip"`,
+          "Content-Length": String(zip.length),
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+        },
+      });
+    }
 
     return new NextResponse(version.html, {
       headers: {

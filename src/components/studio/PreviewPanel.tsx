@@ -19,12 +19,16 @@ import {
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/format";
 import { IFRAME_SANDBOX } from "@/lib/sandbox";
-import type { ProjectRecord, VersionSummary } from "@/lib/types";
+import type {
+  ProjectFile,
+  ProjectRecord,
+  VersionSummary,
+} from "@/lib/types";
 import type { PreviewView } from "./types";
 
 export type PreviewCodeState = {
   loading: boolean;
-  html?: string;
+  files?: ProjectFile[];
   error?: string;
 };
 
@@ -67,8 +71,10 @@ export function PreviewPanel({
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
   const [reloadNonce, setReloadNonce] = useState(0);
   const [loadedFrameKey, setLoadedFrameKey] = useState<string | null>(null);
+  const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [copyStatus, setCopyStatus] = useState<{
     versionId: string;
+    path: string;
     state: "copied" | "failed";
   } | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -77,8 +83,18 @@ export function PreviewPanel({
     ? `${displayedVersionId}-${reloadNonce}`
     : null;
   const previewLoading = frameKey !== null && loadedFrameKey !== frameKey;
+  const files = useMemo(() => code.files ?? [], [code.files]);
+  const selectedFile =
+    files.find((file) => file.path === selectedPath) ??
+    files.find((file) => file.path.toLowerCase() === "index.html") ??
+    files[0] ??
+    null;
+  const selectedContent = selectedFile?.content ?? "";
   const copyState =
-    displayedVersionId && copyStatus?.versionId === displayedVersionId
+    displayedVersionId &&
+    selectedFile &&
+    copyStatus?.versionId === displayedVersionId &&
+    copyStatus.path === selectedFile.path
       ? copyStatus.state
       : "idle";
 
@@ -87,6 +103,9 @@ export function PreviewPanel({
     : null;
   const downloadUrl = displayedVersionId
     ? `/api/projects/${project.id}/export?v=${encodeURIComponent(displayedVersionId)}`
+    : null;
+  const downloadZipUrl = displayedVersionId
+    ? `/api/projects/${project.id}/export?v=${encodeURIComponent(displayedVersionId)}&format=zip`
     : null;
 
   useEffect(() => {
@@ -110,7 +129,10 @@ export function PreviewPanel({
     };
   }, []);
 
-  const lines = useMemo(() => (code.html ? code.html.split("\n") : []), [code.html]);
+  const lines = useMemo(
+    () => (selectedContent ? selectedContent.split("\n") : []),
+    [selectedContent],
+  );
   const latestError =
     previewErrors.length > 0 ? previewErrors[previewErrors.length - 1] : null;
 
@@ -120,12 +142,20 @@ export function PreviewPanel({
   }
 
   async function copyCode() {
-    if (!code.html || code.loading || !displayedVersionId) return;
+    if (!selectedFile || code.loading || !displayedVersionId) return;
     try {
-      await navigator.clipboard.writeText(code.html);
-      setCopyStatus({ versionId: displayedVersionId, state: "copied" });
+      await navigator.clipboard.writeText(selectedFile.content);
+      setCopyStatus({
+        versionId: displayedVersionId,
+        path: selectedFile.path,
+        state: "copied",
+      });
     } catch {
-      setCopyStatus({ versionId: displayedVersionId, state: "failed" });
+      setCopyStatus({
+        versionId: displayedVersionId,
+        path: selectedFile.path,
+        state: "failed",
+      });
     }
     if (copyTimer.current) clearTimeout(copyTimer.current);
     copyTimer.current = setTimeout(() => setCopyStatus(null), 1800);
@@ -273,11 +303,21 @@ export function PreviewPanel({
                 <div className="flex h-[46px] shrink-0 items-center justify-between gap-3 border-b border-canvas-line/80 px-4">
                   <div className="flex min-w-0 items-center gap-2 font-mono text-[11px] text-paper/60">
                     <FileCode2 className="h-3.5 w-3.5 shrink-0 text-paper/40" />
-                    <span className="truncate">index.html</span>
-                    {code.html ? (
+                    <span className="truncate">
+                      {selectedFile?.path ?? "index.html"}
+                    </span>
+                    {selectedFile ? (
                       <span className="hidden truncate text-paper/25 sm:inline">
-                        · {formatBytes(new TextEncoder().encode(code.html).length)} ·{" "}
-                        {lines.length} 行
+                        ·{" "}
+                        {formatBytes(
+                          new TextEncoder().encode(selectedContent).length,
+                        )}{" "}
+                        · {lines.length} 行
+                      </span>
+                    ) : null}
+                    {files.length > 1 ? (
+                      <span className="hidden shrink-0 rounded-full border border-paper/10 px-2 py-0.5 text-[9px] text-paper/35 md:inline">
+                        {files.length} 个文件
                       </span>
                     ) : null}
                   </div>
@@ -285,7 +325,7 @@ export function PreviewPanel({
                     <button
                       type="button"
                       onClick={() => void copyCode()}
-                      disabled={!code.html || code.loading}
+                      disabled={!selectedFile || code.loading}
                       className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] text-paper/60 transition hover:bg-paper/10 hover:text-paper disabled:pointer-events-none disabled:opacity-30"
                     >
                       {copyState === "copied" ? (
@@ -308,8 +348,46 @@ export function PreviewPanel({
                         导出
                       </a>
                     ) : null}
+                    {downloadZipUrl && files.length > 1 ? (
+                      <a
+                        href={downloadZipUrl}
+                        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-[11px] text-paper/60 transition hover:bg-paper/10 hover:text-paper"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        源码 ZIP
+                      </a>
+                    ) : null}
                   </div>
                 </div>
+
+                {files.length > 0 ? (
+                  <div
+                    role="tablist"
+                    aria-label="项目文件"
+                    className="dark-scrollbar flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-canvas-line/70 px-2"
+                  >
+                    {files.map((file) => {
+                      const active = selectedFile?.path === file.path;
+                      return (
+                        <button
+                          key={file.path}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setSelectedPath(file.path)}
+                          className={cn(
+                            "shrink-0 rounded-full px-2.5 py-1 font-mono text-[10px] transition",
+                            active
+                              ? "bg-paper/10 text-paper"
+                              : "text-paper/40 hover:bg-paper/[0.06] hover:text-paper/70",
+                          )}
+                        >
+                          {file.path}
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : null}
 
                 <div className="dark-scrollbar min-h-0 flex-1 overflow-y-auto">
                   {code.loading ? (
@@ -338,7 +416,7 @@ export function PreviewPanel({
                         ) : null}
                       </div>
                     </div>
-                  ) : code.html ? (
+                  ) : selectedFile ? (
                     <div className="flex min-h-full items-stretch font-mono text-[11px] leading-5">
                       <div
                         aria-hidden="true"
@@ -349,7 +427,7 @@ export function PreviewPanel({
                         ))}
                       </div>
                       <pre className="min-w-0 flex-1 overflow-x-auto px-4 py-3 text-paper/80">
-                        <code>{code.html}</code>
+                        <code>{selectedContent}</code>
                       </pre>
                     </div>
                   ) : (

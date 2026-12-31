@@ -140,6 +140,110 @@ test("anonymous visitors cannot read, restore or mutate another visitor's projec
   expect(project.shareToken).toBeNull();
 });
 
+test("published apps expose a read-only shared backend unless the owner opts in", async ({ page }) => {
+  const owner = newVisitor();
+  const prompt = "做一个共享清单";
+  const projectId = await createProject(owner, prompt);
+  await generate(owner, projectId, prompt);
+
+  const ownerHeaders = jsonHeaders(owner);
+  const publish = await fetch(`${BASE}/api/projects/${projectId}/share`, {
+    method: "POST",
+    headers: ownerHeaders,
+    body: JSON.stringify({ action: "publish" }),
+  });
+  expect(publish.status).toBe(200);
+  const published = (await publish.json()) as Json;
+  const token = published.shareToken;
+  if (typeof token !== "string") throw new Error("发布响应缺少 shareToken");
+
+  const shareUrl = `${BASE}/api/share/${token}/storage`;
+  const storageHeaders = {
+    "Content-Type": "application/json",
+    Origin: BASE,
+  };
+  const readOnly = await fetch(shareUrl, {
+    method: "PUT",
+    headers: storageHeaders,
+    body: JSON.stringify({ entries: [["shared", "value"]] }),
+  });
+  expect(readOnly.status).toBe(403);
+
+  const settings = await fetch(`${BASE}/api/projects/${projectId}/share`, {
+    method: "POST",
+    headers: ownerHeaders,
+    body: JSON.stringify({ action: "settings", sharedWrites: true }),
+  });
+  expect(settings.status).toBe(200);
+  const settingsData = (await settings.json()) as Json;
+  expect((settingsData.project as Json).sharedWrites).toBe(true);
+
+  const missingOrigin = await fetch(shareUrl, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ entries: [["shared", "value"]] }),
+  });
+  expect(missingOrigin.status).toBe(403);
+
+  const write = await fetch(shareUrl, {
+    method: "PUT",
+    headers: storageHeaders,
+    body: JSON.stringify({ entries: [["shared", "from viewer"]] }),
+  });
+  expect(write.status).toBe(200);
+
+  const sharePreview = await (
+    await fetch(`${BASE}/api/share/${token}/preview`)
+  ).text();
+  expect(sharePreview).toContain("var PERSIST = true;");
+  expect(sharePreview).toContain("from viewer");
+  const ownerPreview = await (
+    await fetch(`${BASE}/api/preview/${projectId}`, {
+      headers: { Cookie: `molecule_vid=${owner}` },
+    })
+  ).text();
+  expect(ownerPreview).toContain("from viewer");
+
+  // Browser-level bridge: a share visitor's localStorage change must travel
+  // through SharePreview to the shared storage API and survive a reload.
+  await page.goto(`${BASE}/s/${token}`);
+  const shareFrame = page.frameLocator('iframe[src*="/api/share/"]');
+  await shareFrame.locator("body").filter({ hasText: "今日清单" }).waitFor({
+    timeout: 20_000,
+  });
+  await shareFrame.locator("#input").fill("浏览器共享写入");
+  const writeResponse = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PUT" &&
+      response.url().endsWith(`/api/share/${token}/storage`),
+    { timeout: 20_000 },
+  );
+  await shareFrame.getByRole("button", { name: "添加" }).click();
+  expect((await writeResponse).status()).toBe(200);
+  await page.waitForTimeout(400);
+  await page.reload();
+  const shareFrameAfterReload = page.frameLocator(
+    'iframe[src*="/api/share/"]',
+  );
+  await shareFrameAfterReload
+    .locator("body")
+    .filter({ hasText: "浏览器共享写入" })
+    .waitFor({ timeout: 20_000 });
+
+  const unpublish = await fetch(`${BASE}/api/projects/${projectId}/share`, {
+    method: "POST",
+    headers: ownerHeaders,
+    body: JSON.stringify({ action: "unpublish" }),
+  });
+  expect(unpublish.status).toBe(200);
+  const afterUnpublish = await fetch(shareUrl, {
+    method: "PUT",
+    headers: storageHeaders,
+    body: JSON.stringify({ entries: [["shared", "after unpublish"]] }),
+  });
+  expect(afterUnpublish.status).toBe(404);
+});
+
 test("mutating JSON APIs reject missing and cross-origin requests", async () => {
   const visitor = newVisitor();
   const projectId = await createProject(visitor, "做一个简单的清单");

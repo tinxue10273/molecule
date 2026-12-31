@@ -37,6 +37,15 @@ const MAX_SCREENSHOT_DATA_URL_CHARS = Number(
   process.env.SANDBOX_MAX_SCREENSHOT_DATA_URL_CHARS || 700_000,
 );
 const MAX_QUEUE = 2;
+const MAX_CHECKS = 3;
+const MAX_CHECK_STEPS = 8;
+const STEP_ACTIONS = new Set([
+  "fill",
+  "click",
+  "wait",
+  "expectText",
+  "expectVisible",
+]);
 const ENTRY_URL = "https://sandbox.molecule.invalid/";
 const SERVICE_VERSION = "1.0.0";
 
@@ -223,11 +232,250 @@ function makeTimeoutReport(startedAt, message) {
     title: "",
     previewText: "",
     interactiveElements: 0,
+    interactions: [],
     screenshotDataUrl: null,
   };
 }
 
-async function executeHtml(html) {
+function normalizeChecks(raw) {
+  if (raw === undefined || raw === null) return null;
+  if (!Array.isArray(raw)) {
+    throw new HttpError(400, "checks 必须是数组", "INVALID_CHECKS");
+  }
+  if (raw.length === 0) return null;
+  if (raw.length > MAX_CHECKS) {
+    throw new HttpError(400, `最多支持 ${MAX_CHECKS} 条交互检查`, "INVALID_CHECKS");
+  }
+  return raw.map((check, checkIndex) => {
+    if (!check || typeof check !== "object" || Array.isArray(check)) {
+      throw new HttpError(400, "交互检查格式不正确", "INVALID_CHECKS");
+    }
+    const name = cleanString(check.name, 80) || `检查 ${checkIndex + 1}`;
+    if (!Array.isArray(check.steps) || check.steps.length === 0) {
+      throw new HttpError(400, "交互检查缺少步骤", "INVALID_CHECKS");
+    }
+    if (check.steps.length > MAX_CHECK_STEPS) {
+      throw new HttpError(
+        400,
+        `每条检查最多 ${MAX_CHECK_STEPS} 步`,
+        "INVALID_CHECKS",
+      );
+    }
+    const steps = check.steps.map((step) => {
+      if (!step || typeof step !== "object" || Array.isArray(step)) {
+        throw new HttpError(400, "交互步骤格式不正确", "INVALID_CHECKS");
+      }
+      const action = typeof step.action === "string" ? step.action : "";
+      if (!STEP_ACTIONS.has(action)) {
+        throw new HttpError(400, "不支持的交互动作", "INVALID_CHECKS");
+      }
+      if (action === "wait") {
+        const ms = Number(step.ms);
+        if (!Number.isFinite(ms) || ms < 0 || ms > 2000) {
+          throw new HttpError(400, "wait 时长必须在 0-2000ms", "INVALID_CHECKS");
+        }
+        return { action, ms: Math.round(ms) };
+      }
+      if (action === "expectText") {
+        const text = cleanString(step.text, 300);
+        if (!text) throw new HttpError(400, "expectText 缺少文本", "INVALID_CHECKS");
+        return { action, text };
+      }
+      const selector = cleanString(step.selector, 200);
+      if (!selector) {
+        throw new HttpError(400, "交互步骤缺少 selector", "INVALID_CHECKS");
+      }
+      if (action === "fill") {
+        const value = typeof step.value === "string" ? step.value.slice(0, 200) : "";
+        if (!value) throw new HttpError(400, "fill 缺少 value", "INVALID_CHECKS");
+        return { action, selector, value };
+      }
+      return { action, selector };
+    });
+    return { name, steps };
+  });
+}
+
+async function runCheck(page, check) {
+  const startedAt = Date.now();
+  const steps = [];
+  let status = "passed";
+  for (const step of check.steps) {
+    const stepStartedAt = Date.now();
+    let detail = step.action;
+    let ok = true;
+    try {
+      if (step.action === "fill") {
+        detail = `fill ${step.selector} = ${step.value}`;
+        await page.locator(step.selector).first().fill(step.value, { timeout: 3000 });
+      } else if (step.action === "click") {
+        detail = `click ${step.selector}`;
+        await page.locator(step.selector).first().click({ timeout: 3000 });
+      } else if (step.action === "wait") {
+        detail = `wait ${step.ms}ms`;
+        await page.waitForTimeout(step.ms);
+      } else if (step.action === "expectText") {
+        detail = `expectText ${step.text}`;
+        const body = await page.locator("body").innerText();
+        if (!body.includes(step.text)) {
+          throw new Error(`页面没有出现文本：${step.text}`);
+        }
+      } else if (step.action === "expectVisible") {
+        detail = `expectVisible ${step.selector}`;
+        const visible = await page.locator(step.selector).first().isVisible();
+        if (!visible) throw new Error(`元素不可见：${step.selector}`);
+      }
+    } catch (error) {
+      ok = false;
+      status = "failed";
+      detail = `${detail}：${cleanString(error instanceof Error ? error.message : error, 200)}`;
+      steps.push({ action: step.action, ok, detail, durationMs: Date.now() - stepStartedAt });
+      break;
+    }
+    steps.push({ action: step.action, ok, detail, durationMs: Date.now() - stepStartedAt });
+  }
+  return {
+    name: check.name,
+    status,
+    durationMs: Date.now() - startedAt,
+    steps,
+  };
+}
+
+/**
+ * Best-effort journey when the model did not provide qa.json. Marks one visible
+ * text input and a safe primary button with data attributes, fills/clicks,
+ * and records what happened. Destructive buttons are excluded by label.
+ */
+async function runAutoProbe(page) {
+  const startedAt = Date.now();
+  const candidates = await page.evaluate(() => {
+    const visible = (element) => {
+      if (!(element instanceof HTMLElement)) return false;
+      if (element.hidden || element.getAttribute("aria-hidden") === "true") return false;
+      const style = window.getComputedStyle(element);
+      return (
+        style.display !== "none" &&
+        style.visibility !== "hidden" &&
+        (element.offsetWidth > 0 || element.offsetHeight > 0)
+      );
+    };
+    const inputs = Array.from(document.querySelectorAll("input, textarea")).filter(
+      (element) =>
+        visible(element) &&
+        !element.disabled &&
+        (element.tagName === "TEXTAREA" ||
+          ["text", "search", "email", "number", "url", "tel"].includes(
+            (element.getAttribute("type") || "text").toLowerCase(),
+          )),
+    );
+    const buttons = Array.from(
+      document.querySelectorAll("button, [role='button'], input[type='submit'], input[type='button']"),
+    ).filter((element) => visible(element) && !element.disabled);
+    const label = (element) =>
+      [
+        element.getAttribute("aria-label"),
+        element.getAttribute("title"),
+        element.getAttribute("id"),
+        element.textContent,
+        element.getAttribute("value"),
+      ]
+        .filter(Boolean)
+        .join(" ");
+    const positive =
+      /添加|新增|新建|创建|保存|提交|开始|加入|加一|计算|搜索|send|add|new|create|save|submit|start|search/i;
+    const negative =
+      /删除|清空|重置|取消|关闭|退出|支付|登录|购买|delete|remove|clear|reset|cancel|close|logout|pay|login|buy/i;
+    const button = buttons.find((element) => {
+      const text = label(element);
+      return !negative.test(text) && (positive.test(text) || element.getAttribute("type") === "submit");
+    });
+    if (button) button.setAttribute("data-molecule-qa-button", "1");
+    const input = inputs[0];
+    if (input) input.setAttribute("data-molecule-qa-input", "1");
+    return {
+      hasInput: Boolean(input),
+      hasButton: Boolean(button),
+      buttonLabel: button ? label(button).replace(/\s+/g, " ").trim().slice(0, 80) : "",
+    };
+  });
+
+  const steps = [];
+  let status = candidates.hasInput || candidates.hasButton ? "passed" : "skipped";
+  if (!candidates.hasInput && !candidates.hasButton) {
+    return {
+      name: "自动交互探测",
+      status,
+      durationMs: Date.now() - startedAt,
+      steps: [
+        {
+          action: "scan",
+          ok: true,
+          detail: "没有找到可安全操作的文本输入或主按钮",
+          durationMs: 0,
+        },
+      ],
+    };
+  }
+
+  if (candidates.hasInput) {
+    const stepStartedAt = Date.now();
+    try {
+      await page
+        .locator('[data-molecule-qa-input="1"]')
+        .first()
+        .fill("Molecule QA", { timeout: 3000 });
+      steps.push({
+        action: "fill",
+        ok: true,
+        detail: "填入测试文本",
+        durationMs: Date.now() - stepStartedAt,
+      });
+    } catch (error) {
+      status = "failed";
+      steps.push({
+        action: "fill",
+        ok: false,
+        detail: cleanString(error instanceof Error ? error.message : error, 180),
+        durationMs: Date.now() - stepStartedAt,
+      });
+    }
+  }
+
+  if (candidates.hasButton) {
+    const stepStartedAt = Date.now();
+    try {
+      await page
+        .locator('[data-molecule-qa-button="1"]')
+        .first()
+        .click({ timeout: 3000 });
+      steps.push({
+        action: "click",
+        ok: true,
+        detail: `点击安全按钮${candidates.buttonLabel ? `「${candidates.buttonLabel}」` : ""}`,
+        durationMs: Date.now() - stepStartedAt,
+      });
+      await page.waitForTimeout(250);
+    } catch (error) {
+      status = "failed";
+      steps.push({
+        action: "click",
+        ok: false,
+        detail: cleanString(error instanceof Error ? error.message : error, 180),
+        durationMs: Date.now() - stepStartedAt,
+      });
+    }
+  }
+
+  return {
+    name: "自动交互探测",
+    status,
+    durationMs: Date.now() - startedAt,
+    steps,
+  };
+}
+
+async function executeHtml(html, checks) {
   const startedAt = Date.now();
   let browser;
   let context;
@@ -381,7 +629,28 @@ async function executeHtml(html) {
       .map((value) => cleanString(value, 300))
       .filter(Boolean)
       .slice(0, 8);
-    const status = pageCrashed || uniqueErrors.length > 0 ? "runtime_error" : "ok";
+    let status = pageCrashed || uniqueErrors.length > 0 ? "runtime_error" : "ok";
+
+    const interactions = [];
+    if (!pageCrashed) {
+      if (Array.isArray(checks) && checks.length > 0) {
+        for (const check of checks) {
+          if (timedOut) break;
+          interactions.push(await runCheck(page, check));
+        }
+        const explicitFailed = interactions.some((item) => item.status === "failed");
+        if (status === "ok" && explicitFailed) status = "qa_failed";
+      } else {
+        const auto = await runAutoProbe(page);
+        if (auto.status !== "skipped") interactions.push(auto);
+      }
+    }
+    if (timedOut) {
+      return makeTimeoutReport(
+        startedAt,
+        "执行超过时间上限，页面可能包含死循环或阻塞脚本",
+      );
+    }
 
     let screenshotDataUrl = null;
     if (!pageCrashed) {
@@ -412,6 +681,7 @@ async function executeHtml(html) {
       title: cleanString(info.title, 200),
       previewText: cleanString(info.previewText, 3000),
       interactiveElements: Number(info.interactiveElements) || 0,
+      interactions,
       screenshotDataUrl,
     };
   } catch (error) {
@@ -444,6 +714,7 @@ async function executeHtml(html) {
       title: "",
       previewText: "",
       interactiveElements: 0,
+      interactions: [],
       screenshotDataUrl: null,
     };
   } finally {
@@ -498,6 +769,7 @@ const server = http.createServer(async (request, response) => {
     if (html.length > MAX_HTML_CHARS) {
       throw new HttpError(413, "HTML 过大", "HTML_TOO_LARGE");
     }
+    const checks = normalizeChecks(input && input.checks);
 
     let release;
     try {
@@ -510,7 +782,7 @@ const server = http.createServer(async (request, response) => {
     }
 
     try {
-      const report = await executeHtml(html);
+      const report = await executeHtml(html, checks);
       console.log(
         "[sandbox] execute",
         JSON.stringify({
@@ -518,6 +790,10 @@ const server = http.createServer(async (request, response) => {
           durationMs: report.durationMs,
           errors: report.errors.length,
           blockedRequests: report.blockedRequests,
+          interactions: report.interactions.length,
+          interactionFailures: report.interactions.filter(
+            (item) => item.status === "failed",
+          ).length,
         }),
       );
       sendJson(response, 200, report);

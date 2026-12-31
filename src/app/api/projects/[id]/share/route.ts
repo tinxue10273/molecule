@@ -1,9 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { internalError, jsonError } from "@/lib/api";
+import { warmBackendSandbox } from "@/lib/backend-sandbox";
 import {
   getProjectForVisitor,
   getVersionWithHtml,
   publishProject,
+  setSharedWrites,
   unpublishProject,
 } from "@/lib/projects";
 import { runVersionSandbox } from "@/lib/sandbox-runner";
@@ -25,6 +27,7 @@ export async function POST(
   if (guard) return guard;
 
   try {
+    warmBackendSandbox();
     const { id } = await context.params;
     const visitorId = getVisitorIdFromRequest(request);
     if (!visitorId) return jsonError(404, "项目不存在，或者这个浏览器没有访问权限。");
@@ -39,6 +42,22 @@ export async function POST(
     if (parsed.data.action === "unpublish") {
       await unpublishProject(id, visitorId);
       const updated = await getProjectForVisitor(id, visitorId);
+      return NextResponse.json(
+        { project: updated },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
+
+    if (parsed.data.action === "settings") {
+      if (typeof parsed.data.sharedWrites !== "boolean") {
+        return jsonError(400, "缺少共享数据开关的值。");
+      }
+      const updated = await setSharedWrites(
+        id,
+        visitorId,
+        parsed.data.sharedWrites,
+      );
+      if (!updated) return jsonError(404, "项目不存在。");
       return NextResponse.json(
         { project: updated },
         { headers: { "Cache-Control": "no-store" } },
@@ -61,6 +80,7 @@ export async function POST(
           versionId: published.publishedVersionId,
           trigger: "publish",
           html: version.html,
+          files: version.files,
         })
       : null;
 

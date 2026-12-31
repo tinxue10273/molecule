@@ -3,6 +3,7 @@ import { HowItWorks } from "@/components/home/HowItWorks";
 import { ProjectsRail } from "@/components/home/ProjectsRail";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
+import { warmBackendSandbox } from "@/lib/backend-sandbox";
 import { listProjects } from "@/lib/projects";
 import { readVisitorId } from "@/lib/session";
 import type { ProjectSummary } from "@/lib/types";
@@ -15,6 +16,7 @@ export default async function HomePage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
+  warmBackendSandbox();
   const query = await searchParams;
   const rawIdea = Array.isArray(query.idea) ? query.idea[0] : query.idea;
   const initialIdea =

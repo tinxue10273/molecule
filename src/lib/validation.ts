@@ -23,7 +23,8 @@ export const restoreSchema = z.object({
 });
 
 export const shareSchema = z.object({
-  action: z.enum(["publish", "unpublish"]),
+  action: z.enum(["publish", "unpublish", "settings"]),
+  sharedWrites: z.boolean().optional(),
 });
 
 export const storageSchema = z.object({

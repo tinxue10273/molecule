@@ -21,6 +21,7 @@ const SCHEMA = [
     share_token TEXT UNIQUE,
     published_version_id TEXT,
     published_at INTEGER,
+    shared_writes INTEGER NOT NULL DEFAULT 0,
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   )`,
@@ -36,6 +37,7 @@ const SCHEMA = [
     summary TEXT NOT NULL DEFAULT '',
     features TEXT NOT NULL DEFAULT '[]',
     html TEXT NOT NULL,
+    files TEXT,
     model TEXT,
     created_at INTEGER NOT NULL,
     UNIQUE (project_id, number)
@@ -92,10 +94,32 @@ function createDb(): Client {
   });
 }
 
+async function ensureColumn(
+  client: Client,
+  table: "versions" | "projects",
+  column: string,
+  definition: string,
+): Promise<void> {
+  const tableInfo = await client.execute(`PRAGMA table_info(${table})`);
+  const exists = tableInfo.rows.some((row) => String(row.name) === column);
+  if (!exists) {
+    await client.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
+
 async function init(client: Client): Promise<void> {
   for (const statement of SCHEMA) {
     await client.execute(statement);
   }
+  // Existing databases predate multi-file versions and the shared-data
+  // switch; add the nullable/defaulted columns once.
+  await ensureColumn(client, "versions", "files", "TEXT");
+  await ensureColumn(
+    client,
+    "projects",
+    "shared_writes",
+    "INTEGER NOT NULL DEFAULT 0",
+  );
   try {
     await client.execute("PRAGMA foreign_keys = ON");
   } catch {

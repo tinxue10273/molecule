@@ -23,7 +23,9 @@ import { readSseStream } from "@/lib/sse";
 import type {
   Plan,
   ProjectDetail,
+  ProjectFile,
   ProjectRecord,
+  SandboxInteraction,
   SandboxRun,
   SandboxRunStatus,
   VersionSummary,
@@ -93,6 +95,7 @@ function readPlan(value: unknown): Plan | null {
 function sandboxShortLabel(status: SandboxRunStatus | null): string {
   if (!status) return "沙箱未执行";
   if (status === "ok") return "沙箱通过";
+  if (status === "qa_failed") return "交互 QA 未通过";
   if (status === "runtime_error") return "沙箱发现错误";
   if (status === "timeout") return "沙箱超时";
   if (status === "unavailable") return "沙箱不可用";
@@ -109,9 +112,14 @@ function readSandboxRun(value: unknown): SandboxRun | null {
     typeof data.trigger !== "string" ||
     typeof data.createdAt !== "number" ||
     !["generate", "restore", "publish"].includes(data.trigger) ||
-    !["ok", "runtime_error", "timeout", "unavailable", "skipped"].includes(
-      String(data.status),
-    )
+    ![
+      "ok",
+      "qa_failed",
+      "runtime_error",
+      "timeout",
+      "unavailable",
+      "skipped",
+    ].includes(String(data.status))
   ) {
     return null;
   }
@@ -120,6 +128,54 @@ function readSandboxRun(value: unknown): SandboxRun | null {
       ? input
           .filter((item): item is string => typeof item === "string")
           .slice(0, 8)
+      : [];
+  const interactionList = (input: unknown): SandboxInteraction[] =>
+    Array.isArray(input)
+      ? input.slice(0, 6).flatMap((item) => {
+          if (!item || typeof item !== "object" || Array.isArray(item)) {
+            return [];
+          }
+          const raw = item as Record<string, unknown>;
+          const status =
+            raw.status === "passed" ||
+            raw.status === "failed" ||
+            raw.status === "skipped"
+              ? raw.status
+              : "failed";
+          const steps = Array.isArray(raw.steps)
+            ? raw.steps.slice(0, 10).flatMap((rawStep) => {
+                if (
+                  !rawStep ||
+                  typeof rawStep !== "object" ||
+                  Array.isArray(rawStep)
+                ) {
+                  return [];
+                }
+                const step = rawStep as Record<string, unknown>;
+                return [
+                  {
+                    action: typeof step.action === "string" ? step.action : "",
+                    ok: step.ok === true,
+                    detail: typeof step.detail === "string" ? step.detail : "",
+                    durationMs:
+                      typeof step.durationMs === "number" ? step.durationMs : 0,
+                  },
+                ];
+              })
+            : [];
+          return [
+            {
+              name:
+                typeof raw.name === "string"
+                  ? raw.name
+                  : `检查 ${interactionList.length + 1}`,
+              status,
+              durationMs:
+                typeof raw.durationMs === "number" ? raw.durationMs : 0,
+              steps,
+            },
+          ];
+        })
       : [];
   return {
     id: data.id,
@@ -140,6 +196,7 @@ function readSandboxRun(value: unknown): SandboxRun | null {
       typeof data.interactiveElements === "number"
         ? data.interactiveElements
         : 0,
+    interactions: interactionList(data.interactions),
     screenshotDataUrl:
       typeof data.screenshotDataUrl === "string" &&
       data.screenshotDataUrl.startsWith("data:image/jpeg;base64,")
@@ -204,7 +261,7 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
   } | null>(null);
   const startedRef = useRef(false);
   const projectRef = useRef(project);
-  const codeCacheRef = useRef(new Map<string, string>());
+  const codeCacheRef = useRef(new Map<string, ProjectFile[]>());
   const unmountAbortTimer = useRef<number | null>(null);
 
   useEffect(() => {
@@ -538,7 +595,11 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
     if (view !== "code" || !displayedVersionId) return;
     const cached = codeCacheRef.current.get(displayedVersionId);
     if (cached !== undefined) {
-      setCodeState({ versionId: displayedVersionId, html: cached, loading: false });
+      setCodeState({
+        versionId: displayedVersionId,
+        files: cached,
+        loading: false,
+      });
       return;
     }
 
@@ -550,19 +611,38 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
     })
       .then(async (response) => {
         const data = (await response.json().catch(() => null)) as
-          | { version?: { html?: string }; error?: string }
+          | {
+              version?: { html?: string; files?: ProjectFile[] };
+              error?: string;
+            }
           | null;
-        if (!response.ok || typeof data?.version?.html !== "string") {
+        if (
+          !response.ok ||
+          (!Array.isArray(data?.version?.files) &&
+            typeof data?.version?.html !== "string")
+        ) {
           throw new Error(data?.error ?? "加载代码失败，请稍后再试。");
         }
-        return data.version.html;
+        const files =
+          Array.isArray(data.version.files) && data.version.files.length > 0
+            ? data.version.files
+            : [
+                {
+                  path: "index.html",
+                  content:
+                    typeof data.version.html === "string"
+                      ? data.version.html
+                      : "",
+                },
+              ];
+        return files;
       })
-      .then((html) => {
-        codeCacheRef.current.set(displayedVersionId, html);
+      .then((files) => {
+        codeCacheRef.current.set(displayedVersionId, files);
         if (!cancelled) {
           setCodeState({
             versionId: displayedVersionId,
-            html,
+            files,
             loading: false,
           });
         }
@@ -714,6 +794,35 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
     }
   }
 
+  async function handleSetSharedWrites(enabled: boolean) {
+    if (shareBusy) return;
+    setShareBusy(true);
+    setShareError(null);
+    try {
+      const response = await fetch(`/api/projects/${project.id}/share`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "settings", sharedWrites: enabled }),
+        cache: "no-store",
+      });
+      const data = (await response.json().catch(() => null)) as
+        | { project?: ProjectRecord; error?: string }
+        | null;
+      if (!response.ok || !data?.project) {
+        throw new Error(data?.error ?? "更新共享数据设置失败，请稍后再试。");
+      }
+      setProject(data.project);
+    } catch (error) {
+      setShareError(
+        error instanceof Error
+          ? error.message
+          : "更新共享数据设置失败，请稍后再试。",
+      );
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
   function handleFixError(message: string) {
     if (busy) return;
     setPreviewErrors([]);
@@ -830,7 +939,8 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
               <ShieldCheck className="h-4 w-4" />
             ) : currentSandbox?.status === "unavailable" ? (
               <ShieldX className="h-4 w-4" />
-            ) : currentSandbox?.status === "runtime_error" ||
+            ) : currentSandbox?.status === "qa_failed" ||
+              currentSandbox?.status === "runtime_error" ||
               currentSandbox?.status === "timeout" ? (
               <ShieldAlert className="h-4 w-4" />
             ) : (
@@ -982,6 +1092,7 @@ export function Studio({ initial, autostart, maxPromptChars }: StudioProps) {
         error={shareError}
         onPublish={handlePublish}
         onUnpublish={handleUnpublish}
+        onSetSharedWrites={handleSetSharedWrites}
       />
 
       <SandboxDialog

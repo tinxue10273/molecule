@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { internalError, jsonError } from "@/lib/api";
 import { warmBackendSandbox } from "@/lib/backend-sandbox";
 import { getLlmConfig, isLlmConfigured } from "@/lib/env";
-import { htmlBytes, validateGeneratedHtml } from "@/lib/html";
+import { htmlBytes } from "@/lib/html";
 import { LlmError, planApp, streamAppCode } from "@/lib/llm";
 import {
   addVersion,
@@ -10,6 +10,7 @@ import {
   getProjectForVisitor,
   updateProjectMeta,
 } from "@/lib/projects";
+import { validateGeneratedProject } from "@/lib/project-files";
 import { consumeGenerationQuota, requestIp } from "@/lib/quota";
 import { runVersionSandbox } from "@/lib/sandbox-runner";
 import {
@@ -186,7 +187,11 @@ export async function POST(
             plan,
             current:
               current && currentPlan
-                ? { plan: currentPlan, html: current.html }
+                ? {
+                    plan: currentPlan,
+                    files: current.files,
+                    html: current.html,
+                  }
                 : undefined,
             signal: codeSignal,
           })) {
@@ -205,7 +210,7 @@ export async function POST(
           send("step", { step: "code", status: "done", chars: raw.length });
           send("step", { step: "validate", status: "running" });
 
-          const validation = validateGeneratedHtml(raw);
+          const validation = validateGeneratedProject(raw);
           if (!validation.ok) {
             send("error", {
               message: validation.error ?? "生成的代码无效，请重试。",
@@ -217,6 +222,7 @@ export async function POST(
             step: "validate",
             status: "done",
             bytes: htmlBytes(validation.html),
+            files: validation.files.length,
           });
 
           const finalPlan: Plan = current
@@ -226,6 +232,7 @@ export async function POST(
             prompt,
             plan: finalPlan,
             html: validation.html,
+            files: validation.files,
             model: config.mock ? "mock" : config.model,
           });
 
@@ -238,6 +245,7 @@ export async function POST(
             versionId: result.version.id,
             trigger: "generate",
             html: validation.html,
+            files: validation.files,
           });
           send("step", {
             step: "sandbox",

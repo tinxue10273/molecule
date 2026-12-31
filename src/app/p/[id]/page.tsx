@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Studio } from "@/components/studio/Studio";
+import { warmBackendSandbox } from "@/lib/backend-sandbox";
 import { getProjectDetail } from "@/lib/projects";
 import { readVisitorId } from "@/lib/session";
 import { MAX_PROMPT_CHARS } from "@/lib/validation";
@@ -19,6 +20,7 @@ export default async function StudioPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ autostart?: string | string[] }>;
 }) {
+  warmBackendSandbox();
   const { id } = await params;
   const visitorId = await readVisitorId();
   if (!visitorId) notFound();

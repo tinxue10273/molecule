@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { internalError, jsonError } from "@/lib/api";
+import { warmBackendSandbox } from "@/lib/backend-sandbox";
 import { getVersionWithHtml, restoreVersion } from "@/lib/projects";
 import { runVersionSandbox } from "@/lib/sandbox-runner";
 import {
@@ -20,6 +21,7 @@ export async function POST(
   if (guard) return guard;
 
   try {
+    warmBackendSandbox();
     const { id } = await context.params;
     const visitorId = getVisitorIdFromRequest(request);
     if (!visitorId) return jsonError(404, "项目不存在，或者这个浏览器没有访问权限。");
@@ -40,6 +42,7 @@ export async function POST(
       versionId: parsed.data.versionId,
       trigger: "restore",
       html: version.html,
+      files: version.files,
     });
 
     return NextResponse.json(

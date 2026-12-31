@@ -14,12 +14,18 @@ export type ProjectRecord = {
   shareToken: string | null;
   publishedVersionId: string | null;
   publishedAt: number | null;
+  sharedWrites: boolean;
   createdAt: number;
   updatedAt: number;
 };
 
 export type ProjectSummary = ProjectRecord & {
   versionCount: number;
+};
+
+export type ProjectFile = {
+  path: string;
+  content: string;
 };
 
 export type VersionSummary = {
@@ -35,16 +41,34 @@ export type VersionSummary = {
 
 export type VersionWithHtml = VersionSummary & {
   html: string;
+  files: ProjectFile[];
 };
 
 export type SandboxRunStatus =
   | "ok"
+  | "qa_failed"
   | "runtime_error"
   | "timeout"
   | "unavailable"
   | "skipped";
 
 export type SandboxTrigger = "generate" | "restore" | "publish";
+
+export type SandboxInteractionStatus = "passed" | "failed" | "skipped";
+
+export type SandboxInteractionStep = {
+  action: string;
+  ok: boolean;
+  detail: string;
+  durationMs: number;
+};
+
+export type SandboxInteraction = {
+  name: string;
+  status: SandboxInteractionStatus;
+  durationMs: number;
+  steps: SandboxInteractionStep[];
+};
 
 export type SandboxReport = {
   status: SandboxRunStatus;
@@ -56,6 +80,7 @@ export type SandboxReport = {
   title: string;
   previewText: string;
   interactiveElements: number;
+  interactions: SandboxInteraction[];
   screenshotDataUrl: string | null;
 };
 
@@ -79,6 +104,7 @@ export type PublicProject = {
   title: string;
   tagline: string;
   shareToken: string;
+  sharedWrites: boolean;
   version: VersionWithHtml;
 };
 

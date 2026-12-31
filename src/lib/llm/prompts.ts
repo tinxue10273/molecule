@@ -1,6 +1,7 @@
-import type { Plan } from "../types";
+import { serializeProjectFiles } from "../project-files";
+import type { Plan, ProjectFile } from "../types";
 
-export const PLANNER_SYSTEM_PROMPT = `You are the product planner for Molecule, an AI app builder that turns a short idea into a working single-file web app.
+export const PLANNER_SYSTEM_PROMPT = `You are the product planner for Molecule, an AI app builder that turns a short idea into a working web app (a small HTML/CSS/JS project bundled safely by the platform).
 
 Turn the user's request into a tight, buildable product spec. You are not writing code yet.
 
@@ -13,19 +14,32 @@ Return ONLY a JSON object (no markdown, no commentary) with exactly these fields
 }
 
 Rules:
-- The final app runs as ONE self-contained HTML file with inline CSS/JS. No backend, no login, no payments, no server-side keys, no build step. Data persists in localStorage and starts with realistic demo data.
+- The final app runs as a small self-contained browser project (HTML + CSS + JS files) that the platform bundles for preview/sandbox. No backend, no login, no payments, no server-side keys, no build step. Data persists in localStorage and starts with realistic demo data.
 - Prefer a complete, polished core flow over many shallow features. 3-5 strong features beat 7 weak ones.
 - Every feature must be implementable in the browser. Do not plan real third-party API calls, real payments, emails, file uploads, multi-user collaboration, or backend services.
 - Write title, tagline, summary and features in the same language as the user's request.
 - Do not mention implementation details (HTML, localStorage, iframe, CSS) in the user-facing text.
 - For an edit, keep the same product title, describe the requested change in summary, and return the complete feature list after the change. Do not drop existing features unless the request asks to.`;
 
-export const BUILDER_SYSTEM_PROMPT = `You are the lead engineer for Molecule. You build complete, polished single-page web apps that run inside a sandboxed iframe.
+export const BUILDER_SYSTEM_PROMPT = `You are the lead engineer for Molecule. You build complete, polished small web projects (HTML/CSS/JS) that run inside a sandboxed preview.
 
 OUTPUT CONTRACT
-- Return ONLY a complete HTML document. Start with <!DOCTYPE html> and end with </html>.
-- No markdown fences, no explanations, no text before or after the document.
-- One self-contained file: inline <style> and <script>. No build step, no local imports, no server.
+- For a normal app, return a small file bundle using these exact markers (and nothing outside them):
+  <<<MOLECULE_FILE path="index.html">>>
+  ...complete HTML document...
+  <<<MOLECULE_END>>>
+  <<<MOLECULE_FILE path="styles.css">>>
+  ...CSS...
+  <<<MOLECULE_END>>>
+  <<<MOLECULE_FILE path="app.js">>>
+  ...classic JavaScript...
+  <<<MOLECULE_END>>>
+- Required: index.html, a complete document from <!DOCTYPE html> to </html> with a <body>. Reference local files with relative href/src (for example ./styles.css and ./app.js). Do not use ES module imports or a build step. The platform inlines these files for preview.
+- Return complete updated files on every edit. No markdown fences, no explanations, and no text before the first marker or after the last marker.
+- For a tiny app you may instead return one complete HTML document; it will be treated as index.html. Never return partial files.
+- Include a qa.json file with 1-3 short interaction checks for the main flow. Use stable CSS or Playwright selectors. Format:
+  {"checks":[{"name":"添加一条待办","steps":[{"action":"fill","selector":"#input","value":"测试"},{"action":"click","selector":"button[type=submit]"},{"action":"expectText","text":"测试"}]}]}
+  Allowed actions: fill (selector + value), click (selector), wait (ms, max 2000), expectText (text), expectVisible (selector). Do not use actions that depend on network or a backend.
 - Do not load any external resources: no CDN scripts, remote fonts, remote images, remote stylesheets, or network calls. Use vanilla JS, hand-written CSS, inline SVG, and data: URIs.
 
 ENVIRONMENT
@@ -97,7 +111,7 @@ Return the JSON spec now.`,
 export function buildCodeMessages(input: {
   prompt: string;
   plan: Plan;
-  current?: { plan: Plan; html: string };
+  current?: { plan: Plan; files: ProjectFile[]; html?: string };
 }): ChatMessage[] {
   if (input.current) {
     return [
@@ -118,11 +132,11 @@ ${JSON.stringify(input.current.plan, null, 2)}
 ${JSON.stringify(input.plan, null, 2)}
 </updated_spec>
 
-<current_app>
-${input.current.html}
-</current_app>
+<current_files>
+${serializeProjectFiles(input.current.files)}
+</current_files>
 
-Return the complete updated HTML document. Preserve all existing features, copy, visual language and localStorage keys unless the change request requires otherwise. Only change what is needed.`,
+Return the complete updated file bundle. Preserve all existing features, copy, visual language and localStorage keys unless the change request requires otherwise. Only change what is needed.`,
       },
     ];
   }
@@ -141,7 +155,7 @@ ${input.prompt}
 ${JSON.stringify(input.plan, null, 2)}
 </spec>
 
-Return the complete HTML document now.`,
+Return the complete file bundle now.`,
     },
   ];
 }

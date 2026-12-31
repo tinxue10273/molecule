@@ -3,7 +3,7 @@ import type { ChatCompletionMessageParam } from "openai/resources/chat/completio
 import { z } from "zod";
 import { getLlmConfig } from "../env";
 import { deriveProjectTitle } from "../projects";
-import type { Plan } from "../types";
+import type { Plan, ProjectFile } from "../types";
 import { buildCodeMessages, buildPlanMessages } from "./prompts";
 
 export class LlmError extends Error {
@@ -32,7 +32,7 @@ export type PlanInput = {
 export type CodeInput = {
   prompt: string;
   plan: Plan;
-  current?: { plan: Plan; html: string };
+  current?: { plan: Plan; files: ProjectFile[]; html?: string };
   signal?: AbortSignal;
 };
 

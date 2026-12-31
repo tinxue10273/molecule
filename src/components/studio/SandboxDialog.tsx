@@ -34,6 +34,12 @@ function statusCopy(status: SandboxRunStatus): {
         detail: "页面已成功在独立容器中加载并执行，未捕获未处理异常。",
         tone: "ok",
       };
+    case "qa_failed":
+      return {
+        label: "交互 QA 未通过",
+        detail: "页面加载正常，但自动点击/输入检查有步骤失败；请查看下方 QA 步骤。",
+        tone: "error",
+      };
     case "runtime_error":
       return {
         label: "执行完成，发现运行时错误",
@@ -69,7 +75,11 @@ function StatusIcon({
   className?: string;
 }) {
   if (status === "ok") return <ShieldCheck className={className} />;
-  if (status === "runtime_error" || status === "timeout") {
+  if (
+    status === "qa_failed" ||
+    status === "runtime_error" ||
+    status === "timeout"
+  ) {
     return <ShieldAlert className={className} />;
   }
   if (status === "unavailable") return <ShieldX className={className} />;
@@ -92,6 +102,10 @@ export function SandboxDialog({
   report: SandboxRun | null;
 }) {
   const copy = report ? statusCopy(report.status) : null;
+  const interactions = report?.interactions ?? [];
+  const passedInteractions = interactions.filter(
+    (item) => item.status === "passed",
+  ).length;
   return (
     <Modal
       open={open}
@@ -155,7 +169,7 @@ export function SandboxDialog({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               <div className="rounded-xl border border-ink/[0.08] bg-paper px-3 py-2">
                 <div className="text-[10px] text-faint">交互元素</div>
                 <div className="mt-0.5 text-[16px] font-semibold text-ink">
@@ -166,6 +180,14 @@ export function SandboxDialog({
                 <div className="text-[10px] text-faint">运行时异常</div>
                 <div className="mt-0.5 text-[16px] font-semibold text-ink">
                   {report.errors.length}
+                </div>
+              </div>
+              <div className="rounded-xl border border-ink/[0.08] bg-paper px-3 py-2">
+                <div className="text-[10px] text-faint">交互 QA</div>
+                <div className="mt-0.5 text-[16px] font-semibold text-ink">
+                  {interactions.length > 0
+                    ? `${passedInteractions}/${interactions.length}`
+                    : "—"}
                 </div>
               </div>
               <div className="col-span-2 rounded-xl border border-ink/[0.08] bg-paper px-3 py-2 sm:col-span-1">
@@ -194,6 +216,64 @@ export function SandboxDialog({
                   className="block max-h-[420px] w-full object-contain bg-white"
                 />
               </figure>
+            ) : null}
+
+            {interactions.length > 0 ? (
+              <div>
+                <p className="mb-1.5 text-[11px] font-medium text-muted">
+                  交互 QA
+                  <span className="ml-1.5 font-normal text-faint">
+                    通过 {passedInteractions} / 共 {interactions.length}
+                  </span>
+                </p>
+                <ul className="space-y-2">
+                  {interactions.map((item, index) => (
+                    <li
+                      key={`${index}-${item.name}`}
+                      className="rounded-xl border border-ink/[0.08] bg-paper px-3 py-2.5"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={cn(
+                            "h-1.5 w-1.5 shrink-0 rounded-full",
+                            item.status === "passed" && "bg-lime-ink",
+                            item.status === "failed" && "bg-accent",
+                            item.status === "skipped" && "bg-ink/25",
+                          )}
+                        />
+                        <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">
+                          {item.name}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-faint">
+                          {formatDuration(item.durationMs)}
+                        </span>
+                      </div>
+                      <ul className="mt-1.5 space-y-1 pl-3.5">
+                        {item.steps.map((step, stepIndex) => (
+                          <li
+                            key={`${stepIndex}-${step.detail}`}
+                            className="flex items-start gap-1.5 font-mono text-[10px] leading-4 text-ink/60"
+                          >
+                            <span
+                              className={
+                                step.ok ? "text-lime-ink" : "text-accent"
+                              }
+                            >
+                              {step.ok ? "✓" : "✗"}
+                            </span>
+                            <span className="min-w-0 break-words">
+                              {step.detail}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1.5 text-[10px] leading-4 text-faint">
+                  有 qa.json 时执行模型定义的检查；没有时执行安全的自动输入/点击探测。
+                </p>
+              </div>
             ) : null}
 
             {report.errors.length > 0 ? (

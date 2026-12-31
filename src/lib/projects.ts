@@ -1,10 +1,12 @@
 import { getDb } from "./db";
 import { newId, newShareToken } from "./ids";
 import { MAX_STORAGE_BYTES } from "./limits";
+import { parseStoredFiles } from "./project-files";
 import { getLatestSandboxRun } from "./sandbox-runs";
 import type {
   Plan,
   ProjectDetail,
+  ProjectFile,
   ProjectRecord,
   ProjectSummary,
   PublicProject,
@@ -45,6 +47,7 @@ function mapProject(row: Raw): ProjectRecord {
       row.published_at === null || row.published_at === undefined
         ? null
         : Number(row.published_at),
+    sharedWrites: Boolean(Number(row.shared_writes ?? 0)),
     createdAt: Number(row.created_at),
     updatedAt: Number(row.updated_at),
   };
@@ -64,7 +67,8 @@ function mapVersion(row: Raw): VersionSummary {
 }
 
 function withHtml(version: VersionSummary, row: Raw): VersionWithHtml {
-  return { ...version, html: String(row.html ?? "") };
+  const html = String(row.html ?? "");
+  return { ...version, html, files: parseStoredFiles(row.files, html) };
 }
 
 export function deriveProjectTitle(prompt: string): string {
@@ -95,6 +99,7 @@ export async function createProject(
     shareToken: null,
     publishedVersionId: null,
     publishedAt: null,
+    sharedWrites: false,
     createdAt: now,
     updatedAt: now,
   };
@@ -158,7 +163,7 @@ export async function getVersionWithHtml(
 ): Promise<VersionWithHtml | null> {
   const db = await getDb();
   const result = await db.execute({
-    sql: `SELECT id, number, title, tagline, summary, features, prompt, html, created_at
+    sql: `SELECT id, number, title, tagline, summary, features, prompt, html, files, created_at
           FROM versions
           WHERE project_id = ? AND id = ?`,
     args: [projectId, versionId],
@@ -173,7 +178,7 @@ export async function getCurrentVersion(projectId: string): Promise<VersionWithH
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT v.id, v.number, v.title, v.tagline, v.summary, v.features, v.prompt,
-                 v.html, v.created_at
+                 v.html, v.files, v.created_at
           FROM projects p
           JOIN versions v ON v.id = p.current_version_id AND v.project_id = p.id
           WHERE p.id = ?`,
@@ -229,6 +234,7 @@ export type NewVersionInput = {
   prompt: string;
   plan: Plan;
   html: string;
+  files?: ProjectFile[];
   model: string | null;
 };
 
@@ -249,13 +255,17 @@ export async function addVersion(
   const now = Date.now();
   const title = input.plan.title.trim() || project.title;
   const tagline = input.plan.tagline.trim();
+  const files =
+    input.files && input.files.length > 0
+      ? input.files
+      : [{ path: "index.html", content: input.html }];
 
   await db.batch(
     [
       {
         sql: `INSERT INTO versions
-                (id, project_id, number, prompt, title, tagline, summary, features, html, model, created_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                (id, project_id, number, prompt, title, tagline, summary, features, html, files, model, created_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         args: [
           versionId,
           projectId,
@@ -266,6 +276,7 @@ export async function addVersion(
           input.plan.summary,
           JSON.stringify(input.plan.features),
           input.html,
+          JSON.stringify(files),
           input.model,
           now,
         ],
@@ -362,6 +373,23 @@ export async function publishProject(
   return null;
 }
 
+export async function setSharedWrites(
+  id: string,
+  visitorId: string,
+  enabled: boolean,
+): Promise<ProjectRecord | null> {
+  const project = await getProjectForVisitor(id, visitorId);
+  if (!project) return null;
+  const db = await getDb();
+  await db.execute({
+    sql: `UPDATE projects
+          SET shared_writes = ?, updated_at = ?
+          WHERE id = ? AND visitor_id = ?`,
+    args: [enabled ? 1 : 0, Date.now(), id, visitorId],
+  });
+  return getProjectForVisitor(id, visitorId);
+}
+
 export async function unpublishProject(
   id: string,
   visitorId: string,
@@ -382,9 +410,9 @@ export async function getPublicProjectByToken(
   const db = await getDb();
   const result = await db.execute({
     sql: `SELECT p.id AS project_id, p.title AS project_title, p.tagline AS project_tagline,
-                 p.share_token,
+                 p.share_token, p.shared_writes,
                  v.id, v.number, v.title, v.tagline, v.summary, v.features, v.prompt,
-                 v.html, v.created_at
+                 v.html, v.files, v.created_at
           FROM projects p
           JOIN versions v ON v.id = p.published_version_id AND v.project_id = p.id
           WHERE p.share_token = ?`,
@@ -398,6 +426,7 @@ export async function getPublicProjectByToken(
     title: String(raw.project_title ?? raw.title ?? ""),
     tagline: String(raw.project_tagline ?? raw.tagline ?? ""),
     shareToken: String(raw.share_token),
+    sharedWrites: Boolean(Number(raw.shared_writes ?? 0)),
     version: withHtml(mapVersion(raw), raw),
   };
 }

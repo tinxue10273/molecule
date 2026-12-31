@@ -1,4 +1,10 @@
-import type { SandboxReport, SandboxRunStatus } from "./types";
+import type { QaCheck } from "./qa";
+import type {
+  SandboxInteraction,
+  SandboxInteractionStatus,
+  SandboxReport,
+  SandboxRunStatus,
+} from "./types";
 
 /**
  * Client for the independent backend execution sandbox.
@@ -28,6 +34,7 @@ const SKIPPED_REPORT: SandboxReport = {
   title: "",
   previewText: "",
   interactiveElements: 0,
+  interactions: [],
   screenshotDataUrl: null,
 };
 
@@ -64,6 +71,44 @@ function stringList(value: unknown): string[] {
     .slice(0, MAX_ERRORS);
 }
 
+function normalizeInteractions(value: unknown): SandboxInteraction[] {
+  if (!Array.isArray(value)) return [];
+  const interactions: SandboxInteraction[] = [];
+  for (const item of value.slice(0, 6)) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const data = item as Record<string, unknown>;
+    const status = ["passed", "failed", "skipped"].includes(String(data.status))
+      ? (data.status as SandboxInteractionStatus)
+      : "failed";
+    const rawSteps = Array.isArray(data.steps) ? data.steps.slice(0, 10) : [];
+    const steps = rawSteps.flatMap((rawStep) => {
+      if (!rawStep || typeof rawStep !== "object" || Array.isArray(rawStep)) {
+        return [];
+      }
+      const step = rawStep as Record<string, unknown>;
+      return [
+        {
+          action: cleanString(step.action, 40),
+          ok: step.ok === true,
+          detail: cleanString(step.detail, 300),
+          durationMs: Number.isFinite(Number(step.durationMs))
+            ? Math.max(0, Math.trunc(Number(step.durationMs)))
+            : 0,
+        },
+      ];
+    });
+    interactions.push({
+      name: cleanString(data.name, 80) || `检查 ${interactions.length + 1}`,
+      status,
+      durationMs: Number.isFinite(Number(data.durationMs))
+        ? Math.max(0, Math.trunc(Number(data.durationMs)))
+        : 0,
+      steps,
+    });
+  }
+  return interactions;
+}
+
 function normalizeReport(raw: unknown): SandboxReport {
   if (!raw || typeof raw !== "object") {
     return {
@@ -75,6 +120,7 @@ function normalizeReport(raw: unknown): SandboxReport {
   const data = raw as Record<string, unknown>;
   const statuses: SandboxRunStatus[] = [
     "ok",
+    "qa_failed",
     "runtime_error",
     "timeout",
     "unavailable",
@@ -105,6 +151,7 @@ function normalizeReport(raw: unknown): SandboxReport {
     interactiveElements: Number.isFinite(Number(data.interactiveElements))
       ? Math.max(0, Math.trunc(Number(data.interactiveElements)))
       : 0,
+    interactions: normalizeInteractions(data.interactions),
     screenshotDataUrl: screenshot,
   };
 }
@@ -142,7 +189,10 @@ function sleep(ms: number): Promise<void> {
 async function fetchOnce(
   config: { base: string; token: string },
   html: string,
+  checks?: QaCheck[] | null,
 ): Promise<SandboxReport> {
+  const payload: Record<string, unknown> = { html };
+  if (checks && checks.length > 0) payload.checks = checks;
   const response = await fetch(`${config.base}/execute`, {
     method: "POST",
     headers: {
@@ -150,7 +200,7 @@ async function fetchOnce(
       "Content-Type": "application/json",
       Accept: "application/json",
     },
-    body: JSON.stringify({ html }),
+    body: JSON.stringify(payload),
     cache: "no-store",
     signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
@@ -163,7 +213,10 @@ async function fetchOnce(
   return normalizeReport(await response.json());
 }
 
-export async function runBackendSandbox(html: string): Promise<SandboxReport> {
+export async function runBackendSandbox(
+  html: string,
+  checks?: QaCheck[] | null,
+): Promise<SandboxReport> {
   const config = sandboxEndpoint();
   if (!config) {
     // Local tests intentionally run without the independent sandbox service.
@@ -173,7 +226,7 @@ export async function runBackendSandbox(html: string): Promise<SandboxReport> {
   let lastError: unknown;
   for (let attempt = 0; attempt < REQUEST_ATTEMPTS; attempt += 1) {
     try {
-      return await fetchOnce(config, html);
+      return await fetchOnce(config, html, checks);
     } catch (error) {
       lastError = error;
       const retryable =

@@ -32,14 +32,21 @@ function html(script = "", body = "") {
   return `<!doctype html><html><head><title>Sandbox test</title></head><body>${body}<script>${script}</script></body></html>`;
 }
 
-async function execute(markup, authorized = true, timeoutMs = 45_000) {
+async function execute(
+  markup,
+  authorized = true,
+  timeoutMs = 45_000,
+  checks = undefined,
+) {
+  const payload = { html: markup };
+  if (checks) payload.checks = checks;
   const response = await fetch(`${BASE}/execute`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
       ...(authorized ? { Authorization: `Bearer ${TOKEN}` } : {}),
     },
-    body: JSON.stringify({ html: markup }),
+    body: JSON.stringify(payload),
     signal: AbortSignal.timeout(timeoutMs),
   });
   const data = await response.json().catch(() => ({}));
@@ -56,15 +63,65 @@ try {
   const basic = await execute(
     html(
       `localStorage.setItem('k','v');document.getElementById('out').textContent='ls='+localStorage.getItem('k');`,
-      `<button>Add</button><div id="out"></div>`,
+      `<input id="qa-in" aria-label="new item"><button id="qa-btn" type="button" onclick="document.getElementById('out').textContent=document.getElementById('qa-in').value+'|ls='+localStorage.getItem('k')">添加</button><div id="out"></div>`,
     ),
   );
   assert.equal(basic.status, 200);
   assert.equal(basic.data.status, "ok", "ordinary app should pass backend execution");
   assert.equal(basic.data.ok, true);
   assert.equal(basic.data.interactiveElements >= 1, true);
+  assert.equal(basic.data.interactions?.[0]?.name, "自动交互探测");
+  assert.equal(basic.data.interactions?.[0]?.status, "passed");
+  assert.equal(basic.data.interactions?.[0]?.steps.some((step) => step.action === "fill"), true);
   assert.equal(basic.data.screenshotDataUrl.startsWith("data:image/jpeg;base64,"), true);
-  console.log("basic execution + screenshot: ok");
+  console.log("basic execution + auto interaction + screenshot: ok");
+
+  const explicit = await execute(
+    html(
+      `document.getElementById('qa-btn').addEventListener('click',function(){document.getElementById('qa-out').textContent=document.getElementById('qa-in').value;});`,
+      `<input id="qa-in" aria-label="name"><button id="qa-btn" type="button">提交</button><div id="qa-out"></div>`,
+    ),
+    true,
+    45_000,
+    [
+      {
+        name: "提交文本",
+        steps: [
+          { action: "fill", selector: "#qa-in", value: "QA Journey" },
+          { action: "click", selector: "#qa-btn" },
+          { action: "expectText", text: "QA Journey" },
+        ],
+      },
+    ],
+  );
+  assert.equal(explicit.status, 200);
+  assert.equal(explicit.data.status, "ok");
+  assert.equal(explicit.data.interactions?.length, 1);
+  assert.equal(explicit.data.interactions[0].status, "passed");
+  assert.equal(explicit.data.interactions[0].steps.length, 3);
+  console.log("explicit interaction journey: ok");
+
+  const failedJourney = await execute(
+    html(
+      `document.getElementById('qa-btn').addEventListener('click',function(){});`,
+      `<button id="qa-btn" type="button">提交</button>`,
+    ),
+    true,
+    45_000,
+    [
+      {
+        name: "假定的结果",
+        steps: [
+          { action: "click", selector: "#qa-btn" },
+          { action: "expectText", text: "这个文本不存在" },
+        ],
+      },
+    ],
+  );
+  assert.equal(failedJourney.status, 200);
+  assert.equal(failedJourney.data.status, "qa_failed");
+  assert.equal(failedJourney.data.interactions?.[0]?.status, "failed");
+  console.log("failed interaction journey reported: ok");
 
   const runtime = await execute(html("throw new Error('boom-test');"));
   assert.equal(runtime.status, 200);

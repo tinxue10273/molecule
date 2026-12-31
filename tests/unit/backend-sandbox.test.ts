@@ -79,6 +79,69 @@ describe("backend sandbox client", () => {
     expect(JSON.stringify(body)).not.toContain("test-sandbox-token");
   });
 
+  it("forwards explicit QA checks and normalizes interaction results", async () => {
+    vi.stubEnv("SANDBOX_URL", "https://sandbox.example");
+    vi.stubEnv("SANDBOX_TOKEN", "test-sandbox-token");
+    const checks = [
+      {
+        name: "添加",
+        steps: [{ action: "click" as const, selector: "#add" }],
+      },
+    ];
+    const fetchMock = vi.fn(async () => {
+      return new Response(
+        JSON.stringify({
+          status: "qa_failed",
+          ok: false,
+          errors: [],
+          consoleErrors: [],
+          interactions: [
+            {
+              name: "添加",
+              status: "failed",
+              durationMs: 12,
+              steps: [
+                {
+                  action: "click",
+                  ok: false,
+                  detail: "click #add",
+                  durationMs: 10,
+                },
+              ],
+              extra: "ignored",
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const report = await runBackendSandbox(html, checks);
+    expect(report.status).toBe("qa_failed");
+    expect(report.ok).toBe(false);
+    expect(report.interactions).toEqual([
+      {
+        name: "添加",
+        status: "failed",
+        durationMs: 12,
+        steps: [
+          {
+            action: "click",
+            ok: false,
+            detail: "click #add",
+            durationMs: 10,
+          },
+        ],
+      },
+    ]);
+    const [, init] = fetchMock.mock.calls[0] as unknown as [
+      string,
+      RequestInit,
+    ];
+    expect(JSON.parse(String(init.body))).toEqual({ html, checks });
+  });
+
   it("does not trust an invalid screenshot URL or invalid statuses", async () => {
     vi.stubEnv("SANDBOX_URL", "https://sandbox.example");
     vi.stubEnv("SANDBOX_TOKEN", "test-sandbox-token");

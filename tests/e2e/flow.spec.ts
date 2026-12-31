@@ -143,6 +143,21 @@ test("create, preview, persist, iterate, publish, repair, rollback and share", a
     expect(download.suggestedFilename()).toBe("molecule-v3.html");
   });
 
+  await test.step("multi-file code view exposes the file bundle and a ZIP export", async () => {
+    await page.getByRole("button", { name: "代码", exact: true }).click();
+    await expect(page.getByRole("tab", { name: "index.html" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "styles.css" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "app.js" })).toBeVisible();
+    await page.getByRole("tab", { name: "styles.css" }).click();
+    await expect(page.locator("pre code")).toContainText("--ink");
+    const zipDownloadPromise = page.waitForEvent("download");
+    await page.getByRole("link", { name: "源码 ZIP" }).click();
+    const zipDownload = await zipDownloadPromise;
+    expect(zipDownload.suggestedFilename()).toBe("molecule-v3.zip");
+    await page.getByRole("button", { name: "预览", exact: true }).click();
+    await expect(page.locator('iframe[src*="/api/preview/"]')).toBeVisible();
+  });
+
   await test.step("publishing v3 updates the existing share link", async () => {
     await page.getByRole("button", { name: "分享与发布" }).click();
     const dialog = page.getByRole("dialog");
